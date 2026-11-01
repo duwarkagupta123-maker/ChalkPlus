@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
-import { 
-  Lock, 
-  User, 
-  ArrowRight, 
-  AlertCircle, 
-  Calendar, 
+import {
+  Lock,
+  User,
+  ArrowRight,
+  AlertCircle,
+  Calendar,
   ShieldCheck,
+  Sparkles,
   Loader2,
   KeyRound,
   RotateCcw,
@@ -95,7 +96,7 @@ export default function LoginPage() {
           setSessionId(currentId);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Step 1: Submit Roll Number & Password
@@ -202,38 +203,6 @@ export default function LoginPage() {
     setError(null);
   };
 
-  // 1-Click Demo Account Login (Duwarka Gupta - 2510993235)
-  const handleDemoLogin = async () => {
-    setUsername('2510993235');
-    setPassword('Demo@2026');
-    setLoading(true);
-    setError(null);
-
-    try {
-      const { data } = await apiFetch('/api/chalkpad/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: '2510993235', password: 'demo', sessionId })
-      });
-
-      if (data.success && data.studentData) {
-        if (data.token) {
-          setToken(data.token);
-          sessionStorage.setItem('cuiet_session_token', data.token);
-        }
-        setStudentData(data.studentData);
-        sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
-        navigate('/');
-      } else {
-        setError(data.error || 'Failed to authenticate demo account.');
-      }
-    } catch (err) {
-      setError('Portal connection error: ' + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-red-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden">
       {/* Background ambient glow */}
@@ -256,7 +225,7 @@ export default function LoginPage() {
 
         {/* Main Card */}
         <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
-          
+
           {/* Card Header */}
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
             <div>
@@ -264,7 +233,7 @@ export default function LoginPage() {
                 {requiresOtp ? '2FA Verification' : 'Student Sign In'}
               </h2>
               <p className="text-xs text-slate-500">
-                {requiresOtp 
+                {requiresOtp
                   ? 'Enter the security code sent by Chitkara'
                   : 'Enter your university roll number and password'}
               </p>
@@ -455,32 +424,21 @@ export default function LoginPage() {
             </form>
           )}
 
-          <div className="mt-5 pt-4 border-t border-slate-100 space-y-3">
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center justify-center gap-2 border border-slate-200 shadow-sm"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Explore Demo Account (Duwarka Gupta - 2510993235)</span>
-            </button>
-            <div className="text-center">
-              <span className="text-[11px] text-slate-400">
-                Official student accounts provided by Chitkara University supported.
-              </span>
-            </div>
+          <div className="mt-5 pt-4 border-t border-slate-100 text-center">
+            <span className="text-[11px] text-slate-400">
+              Only real student accounts provided by Chitkara University are supported.
+            </span>
           </div>
         </div>
       </div>
 
       {/* Forgot Password Recovery Modal */}
       {showForgotModal && (
-        <div 
+        <div
           onClick={() => setShowForgotModal(false)}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             className="relative max-w-md w-full bg-white rounded-3xl overflow-hidden shadow-2xl p-6 sm:p-7 border border-slate-100"
           >
