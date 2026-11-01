@@ -19,9 +19,9 @@ export async function apiFetch(endpoint, options = {}) {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     const text = await res.text();
-    if (text.includes('<!DOCTYPE') || res.status === 404) {
+    if (text.includes('<!DOCTYPE') || res.status === 404 || res.status === 405) {
       throw new Error(
-        'Backend server API not found. If running on Vercel, please deploy the backend server (e.g. on Render or Railway) and configure its URL as VITE_API_URL in your Vercel Project Settings.'
+        'Backend server API not found (HTTP 405/404). Your frontend is deployed on Vercel, but the backend server is not connected. Please deploy your backend on Render/Railway and set VITE_API_URL in your Vercel Project Settings.'
       );
     }
     throw new Error(`Unexpected non-JSON response from server (HTTP ${res.status}).`);
