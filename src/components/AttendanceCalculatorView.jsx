@@ -22,10 +22,10 @@ export default function AttendanceCalculatorView({
   selectedSubjectId, 
   setSelectedSubjectId 
 }) {
-  const subjects = student.attendance || [];
+  const subjects = student?.attendance || [];
   
   // Calculator settings
-  const [targetPercentage, setTargetPercentage] = useState(student.profile.attendanceThresholdTarget || 75);
+  const [targetPercentage, setTargetPercentage] = useState(student?.profile?.attendanceThresholdTarget || 75);
   const [activeSubjectId, setActiveSubjectId] = useState(selectedSubjectId || (subjects[0] ? subjects[0].id : 'all'));
   
   // What-If Simulation counters

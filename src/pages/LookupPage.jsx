@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../utils/api';
 import { 
   Search, 
   User, 
@@ -28,9 +29,8 @@ export default function LookupPage() {
 
   // Fetch all known students on mount
   useEffect(() => {
-    fetch('/api/student/directory')
-      .then(r => r.json())
-      .then(d => {
+    apiFetch('/api/student/directory')
+      .then(({ data: d }) => {
         if (d.success && d.students) {
           setDirectoryList(d.students);
         }
@@ -47,8 +47,7 @@ export default function LookupPage() {
     setResult(null);
 
     try {
-      const res = await fetch(`/api/student/lookup?rollNumber=${encodeURIComponent(roll)}`);
-      const data = await res.json();
+      const { data } = await apiFetch(`/api/student/lookup?rollNumber=${encodeURIComponent(roll)}`);
 
       if (data.success) {
         if (data.found && data.student) {

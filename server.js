@@ -368,7 +368,7 @@ function parseChalkpadAttendance(html = '') {
           percentage = Number(((attended / delivered) * 100).toFixed(2));
         }
 
-        if (code && name && !isNaN(delivered) && delivered > 0) {
+        if (code && name && !isNaN(delivered) && delivered >= 0) {
           const isLab = name.toLowerCase().includes('lab') || name.toLowerCase().includes('practical') || name.toLowerCase().includes('front end');
           subjects.push({
             id: 'sub_' + (subjects.length + 1) + '_' + code.toLowerCase().replace(/[^a-z0-9]/g, ''),
@@ -620,7 +620,7 @@ function parseChalkpadMarks(html = '', courses = [], attendance = []) {
           .map(c => c[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim());
         
         if (cells.length >= 3) {
-          const codeCell = cells.find(c => /^[0-9]{2}[A-Z]{3}[0-9]{4}$/i.test(c));
+          const codeCell = cells.find(c => /^(?:[0-9]{2})?[A-Z]{2,4}[0-9]{3,4}$/i.test(c));
           if (codeCell) {
             const numericCells = cells.filter(c => /^\d+(?:\.\d+)?$/.test(c));
             if (numericCells.length > 0) {
@@ -736,6 +736,16 @@ app.post('/api/chalkpad/login', async (req, res) => {
   }
 
   const cleanRoll = username.trim();
+
+  // Close any existing active 2FA browser session for this roll number to prevent RAM accumulation
+  for (const [id, session] of activeAuthSessions.entries()) {
+    if (session.username === cleanRoll) {
+      if (session.browser) {
+        session.browser.close().catch(() => {});
+      }
+      activeAuthSessions.delete(id);
+    }
+  }
 
   try {
     console.log(`Attempting live authentication for student: ${cleanRoll}`);
@@ -1069,11 +1079,36 @@ app.get('/api/student/directory', (req, res) => {
   });
 });
 
-// 6. PHOTO PROXY (Bypass S3 CORS or Hotlink protections if user client needs it)
+// 6. PHOTO PROXY (Bypass S3 CORS or Hotlink protections with SSRF domain allowlisting)
+const ALLOWED_PHOTO_HOSTS = [
+  's3.amazonaws.com',
+  'cbrig-assets.s3.amazonaws.com',
+  'cuiet.codebrigade.in',
+  'chitkara.edu.in',
+  'codebrigade.in'
+];
+
+function isAllowedPhotoUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return ALLOWED_PHOTO_HOSTS.some(allowed => 
+      hostname === allowed || hostname.endsWith('.' + allowed)
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
 app.get('/api/student/photo-proxy', (req, res) => {
   const imageUrl = req.query.url;
   if (!imageUrl || !imageUrl.startsWith('http')) {
     return res.status(400).send('Invalid URL');
+  }
+
+  if (!isAllowedPhotoUrl(imageUrl)) {
+    return res.status(403).send('Forbidden: Domain not permitted by photo proxy policy');
   }
 
   try {

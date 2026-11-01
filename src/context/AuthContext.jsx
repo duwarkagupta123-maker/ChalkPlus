@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { emptyStudentData } from '../data/mockData';
+import { apiFetch } from '../utils/api';
 
 const AuthContext = createContext();
 
@@ -42,11 +43,10 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (token) {
       sessionStorage.setItem('cuiet_session_token', token);
-      fetch('/api/student/current', {
+      apiFetch('/api/student/current', {
         headers: { Authorization: `Bearer ${token}` }
       })
-        .then(r => r.json())
-        .then(d => {
+        .then(({ data: d }) => {
           if (d.success && d.studentData) {
             setStudentData(d.studentData);
           }

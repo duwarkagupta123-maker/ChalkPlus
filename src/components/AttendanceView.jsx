@@ -26,7 +26,7 @@ export default function AttendanceView({
 }) {
   const [filter, setFilter] = useState('all'); // 'all', 'safe', 'critical', 'lab'
   const [searchQuery, setSearchQuery] = useState('');
-  const [targetPercentage, setTargetPercentage] = useState(student.profile.attendanceThresholdTarget || 75);
+  const [targetPercentage, setTargetPercentage] = useState(student?.profile?.attendanceThresholdTarget || 75);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState(null);
 
@@ -45,7 +45,7 @@ export default function AttendanceView({
     room: ''
   });
 
-  const subjects = student.attendance || [];
+  const subjects = student?.attendance || [];
 
   // Toggle 1x / 2x duration mode for a subject
   const toggleDurationMode = (subjectId) => {
@@ -125,7 +125,7 @@ export default function AttendanceView({
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-100 text-red-700">
                 Live Chalkpad Attendance
               </span>
-              <span className="text-xs text-slate-500 font-medium">Semester {student.profile.currentSemester}</span>
+              <span className="text-xs text-slate-500 font-medium">Semester {student?.profile?.currentSemester || 3}</span>
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
               Subject Attendance & Bunk Intelligence

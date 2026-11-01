@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../utils/api';
 import { 
   Lock, 
   User, 
@@ -86,9 +87,8 @@ export default function LoginPage() {
 
   // Fetch real sessions from Chitkara server and auto-fill current month session
   useEffect(() => {
-    fetch('/api/chalkpad/sessions')
-      .then(r => r.json())
-      .then(d => {
+    apiFetch('/api/chalkpad/sessions')
+      .then(({ data: d }) => {
         if (d.success && d.sessions?.length > 0) {
           setSessions(d.sessions);
           const currentId = d.currentSessionId || getCurrMonthSession(d.sessions);
@@ -107,12 +107,11 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      const res = await fetch('/api/chalkpad/login', {
+      const { data } = await apiFetch('/api/chalkpad/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password, sessionId })
       });
-      const data = await res.json();
 
       if (data.success) {
         if (data.requiresOtp) {
@@ -151,12 +150,11 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      const res = await fetch('/api/chalkpad/verify-otp', {
+      const { data } = await apiFetch('/api/chalkpad/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ authSessionId, otp: otp.trim() })
       });
-      const data = await res.json();
 
       if (data.success && data.studentData) {
         if (data.token) {
@@ -181,12 +179,11 @@ export default function LoginPage() {
     if (resendCooldown > 0 || !authSessionId) return;
     setError(null);
     try {
-      const res = await fetch('/api/chalkpad/resend-otp', {
+      const { data } = await apiFetch('/api/chalkpad/resend-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ authSessionId })
       });
-      const data = await res.json();
       if (data.success) {
         setResendCooldown(30);
         setOtpMessage('A fresh OTP has been sent to your registered mobile/email.');

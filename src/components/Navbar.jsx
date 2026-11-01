@@ -13,11 +13,12 @@ import {
 } from 'lucide-react';
 
 export default function Navbar({ activeTab, setActiveTab, student, overallAttendance, onOpenSyncModal }) {
+  const p = student?.profile || {};
   const navItems = [
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'attendance', label: 'Attendance', icon: Calendar, badge: `${overallAttendance.overallPercentage}%` },
+    { id: 'attendance', label: 'Attendance', icon: Calendar, badge: `${overallAttendance?.overallPercentage || 0}%` },
     { id: 'calculator', label: 'Attendance Calculator', icon: Calculator, badge: 'Smart' },
-    { id: 'results', label: 'Results & Marks', icon: Award, badge: `${student.profile.overallCgpa} CGPA` },
+    { id: 'results', label: 'Results & Marks', icon: Award, badge: p.overallCgpa ? `${p.overallCgpa} CGPA` : 'Current' },
   ];
 
   const getAttendanceBadgeColor = (pct) => {
@@ -92,12 +93,12 @@ export default function Navbar({ activeTab, setActiveTab, student, overallAttend
             <div className="h-3 w-px bg-slate-300"></div>
             <div className="flex items-center gap-1.5">
               <span className="text-slate-500">Target:</span>
-              <span className="font-bold text-slate-700">{student.profile.attendanceThresholdTarget || 75}%</span>
+              <span className="font-bold text-slate-700">{p.attendanceThresholdTarget || 75}%</span>
             </div>
             <div className="h-3 w-px bg-slate-300"></div>
             <div className="flex items-center gap-1 text-slate-700 font-semibold">
               <Award className="w-3.5 h-3.5 text-amber-500" />
-              <span>{student.profile.overallCgpa} CGPA</span>
+              <span>{p.overallCgpa || 'N/A'} CGPA</span>
             </div>
           </div>
 
@@ -118,14 +119,14 @@ export default function Navbar({ activeTab, setActiveTab, student, overallAttend
               className="flex items-center gap-2.5 pl-2 cursor-pointer border-l border-slate-200 ml-1"
             >
               <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold text-xs shadow-inner">
-                {student.profile.fullName.split(' ').map(n => n[0]).join('')}
+                {(p.fullName || 'Student').split(' ').map(n => n[0]).join('')}
               </div>
               <div className="hidden xl:block text-left">
                 <div className="text-xs font-bold text-slate-800 leading-tight">
-                  {student.profile.fullName}
+                  {p.fullName || 'Student'}
                 </div>
                 <div className="text-[11px] text-slate-500 leading-tight font-mono">
-                  {student.profile.rollNumber}
+                  {p.rollNumber || ''}
                 </div>
               </div>
             </div>

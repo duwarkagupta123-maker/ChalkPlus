@@ -2,6 +2,61 @@ import puppeteer from 'puppeteer-core';
 import fs from 'fs';
 import path from 'path';
 
+export function getChromeExecutablePath() {
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+    if (fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
+      return process.env.PUPPETEER_EXECUTABLE_PATH;
+    }
+  }
+
+  const platform = process.platform;
+  const candidates = [];
+
+  if (platform === 'darwin') {
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+    );
+  } else if (platform === 'win32') {
+    const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
+    const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+    const localAppData = process.env.LOCALAPPDATA || '';
+    candidates.push(
+      path.join(programFiles, 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(programFilesX86, 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(localAppData, 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(programFiles, 'Microsoft\\Edge\\Application\\msedge.exe'),
+      path.join(programFilesX86, 'Microsoft\\Edge\\Application\\msedge.exe')
+    );
+  } else {
+    // Linux / Docker / Cloud environments
+    candidates.push(
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/chromium',
+      '/snap/bin/chromium'
+    );
+  }
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return p;
+    }
+  }
+
+  // Fallback defaults
+  if (platform === 'darwin') {
+    return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  } else if (platform === 'win32') {
+    return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  }
+  return '/usr/bin/google-chrome-stable';
+}
+
 function parseChalkpadErrorMessage(raw) {
   if (!raw) return 'Invalid credentials. Please check your Roll Number and Password.';
   const trimmed = raw.trim();
@@ -17,8 +72,9 @@ function parseChalkpadErrorMessage(raw) {
 }
 
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
+  const executablePath = getChromeExecutablePath();
   const browser = await puppeteer.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath,
     headless: 'new',
     pipe: true,
     args: [
@@ -27,6 +83,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       '--disable-blink-features=AutomationControlled',
       '--window-size=1280,800',
       '--disable-dev-shm-usage',
+      '--disable-gpu',
       '--disable-extensions',
       '--host-resolver-rules=MAP cuiet.codebrigade.in 13.205.172.168, MAP *.codebrigade.in 13.205.172.168'
     ]
@@ -275,12 +332,15 @@ export async function verifyChitkaraOtp(browser, page, otp) {
     // Logged in successfully!
     console.log(`Chitkara 2FA OTP verified successfully! Currently on: ${page.url()}`);
     const scrapedData = await scrapeChitkaraPages(page);
+    await browser.close().catch(() => {});
     return {
       success: true,
       ...scrapedData
     };
-  } finally {
+  } catch (err) {
+    // If fatal crash occurs during verification, safely close the browser
     await browser.close().catch(() => {});
+    throw err;
   }
 }
 
