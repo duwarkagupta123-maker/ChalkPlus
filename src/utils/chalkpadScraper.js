@@ -1,0 +1,430 @@
+import puppeteer from 'puppeteer-core';
+import fs from 'fs';
+import path from 'path';
+
+function parseChalkpadErrorMessage(raw) {
+  if (!raw) return 'Invalid credentials. Please check your Roll Number and Password.';
+  const trimmed = raw.trim();
+  const match = trimmed.match(/0\|[^-\|]+-([^\|]+)\|/);
+  if (match && match[1]) {
+    return match[1].trim();
+  }
+  const altMatch = trimmed.match(/0\|([^\|]+)\|/);
+  if (altMatch && altMatch[1]) {
+    return altMatch[1].replace(/^[a-zA-Z0-9_]+-/, '').trim();
+  }
+  return trimmed.replace(/\[x\]/g, '').trim() || 'Authentication failed. Please verify your credentials.';
+}
+
+export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless: 'new',
+    pipe: true,
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-blink-features=AutomationControlled',
+      '--window-size=1280,800',
+      '--disable-dev-shm-usage',
+      '--disable-extensions',
+      '--host-resolver-rules=MAP cuiet.codebrigade.in 13.205.172.168, MAP *.codebrigade.in 13.205.172.168'
+    ]
+  });
+
+  try {
+    const page = await browser.newPage();
+
+    // Prevent detection
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
+
+    await page.setUserAgent(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    );
+
+    let checkLoginResponseBody = null;
+    page.on('response', async (res) => {
+      if (res.url().includes('checkLogin')) {
+        try {
+          checkLoginResponseBody = await res.text();
+        } catch (e) {}
+      }
+    });
+
+    await page.goto('https://cuiet.codebrigade.in/loginManager/load', {
+      waitUntil: 'networkidle2',
+      timeout: 30000
+    });
+
+    // Enter university credentials
+    await page.waitForSelector('#txtUsername', { timeout: 10000 });
+    await page.type('#txtUsername', username, { delay: 20 });
+    await page.type('#txtPassword', password, { delay: 20 });
+
+    // Select session if option exists
+    try {
+      if (sessionId) {
+        await page.select('#txtSession', String(sessionId));
+      }
+    } catch (e) {}
+
+    // Wait 2.5s for Cloudflare Turnstile to mount into #loginCaptcha
+    await new Promise((r) => setTimeout(r, 2500));
+
+    // Click Turnstile widget to trigger Cloudflare verification
+    const captchaEl = await page.$('#loginCaptcha');
+    if (captchaEl) {
+      const box = await captchaEl.boundingBox();
+      if (box) {
+        await page.mouse.click(box.x + 30, box.y + 25);
+      }
+    }
+
+    // Wait up to 8s for Turnstile token to be populated
+    for (let i = 0; i < 16; i++) {
+      const token = await page.evaluate(() => {
+        const el = document.querySelector('[name="cf-turnstile-response"]');
+        return el && el.value ? el.value : null;
+      });
+      if (token) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+
+    // Click submit button
+    const submitBtn = await page.$('input[type="image"]');
+    if (submitBtn) {
+      await submitBtn.click();
+    } else {
+      await page.keyboard.press('Enter');
+    }
+
+    // Wait for response or navigation
+    let isOtpStep = false;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      const currentUrl = page.url();
+
+      if (currentUrl.includes('multiAuthentication') || (checkLoginResponseBody && checkLoginResponseBody.includes('otpBit'))) {
+        isOtpStep = true;
+        break;
+      }
+
+      if (currentUrl.includes('/main') || currentUrl.includes('/dashboardFeed')) {
+        break;
+      }
+
+      if (checkLoginResponseBody && checkLoginResponseBody.trim().startsWith('0|')) {
+        break;
+      }
+    }
+
+    // If checkLogin returned an error string
+    if (checkLoginResponseBody) {
+      const trimmed = checkLoginResponseBody.trim();
+      if (trimmed.startsWith('0|')) {
+        await browser.close();
+        const parsedError = parseChalkpadErrorMessage(trimmed);
+        return {
+          success: false,
+          error: parsedError
+        };
+      }
+    }
+
+    // CASE 1: University requires 2FA OTP verification!
+    if (isOtpStep || page.url().includes('multiAuthentication')) {
+      console.log(`Chitkara 2FA OTP step triggered for user: ${username}`);
+      
+      try {
+        await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 8000 });
+      } catch (e) {}
+
+      try {
+        await page.waitForSelector('#OTPText', { timeout: 10000 });
+      } catch (e) {}
+
+      // Keep browser and page open for OTP step
+      return {
+        success: true,
+        requiresOtp: true,
+        browser,
+        page,
+        message: 'A one-time verification password (OTP) has been sent to your registered university mobile/email.'
+      };
+    }
+
+    // CASE 2: Still on login page without OTP and without main -> Error notice check
+    if (page.url().includes('loginManager')) {
+      let errorNotice = null;
+      try {
+        errorNotice = await page.evaluate(() => {
+          const noticeCell = document.getElementById('loginNoticeCell');
+          if (noticeCell && noticeCell.innerText) {
+            const t = noticeCell.innerText.trim();
+            if (t && t !== '[x]') return t;
+          }
+          return null;
+        });
+      } catch (e) {}
+
+      await browser.close();
+      return {
+        success: false,
+        error: errorNotice ? errorNotice.replace(/\[x\]/g, '').trim() : 'Invalid University Roll Number or Password. Please check your credentials.'
+      };
+    }
+
+    // CASE 3: Direct login without OTP (already on /main or /dashboardFeed)
+    const scrapedData = await scrapeChitkaraPages(page);
+    await browser.close();
+    return {
+      success: true,
+      requiresOtp: false,
+      ...scrapedData
+    };
+  } catch (err) {
+    await browser.close().catch(() => {});
+    throw err;
+  }
+}
+
+export async function verifyChitkaraOtp(browser, page, otp) {
+  try {
+    await page.waitForSelector('#OTPText', { timeout: 10000 });
+    
+    // Clear and enter OTP
+    await page.evaluate(() => {
+      const el = document.getElementById('OTPText');
+      if (el) {
+        el.removeAttribute('readonly');
+        el.value = '';
+      }
+    });
+    await page.type('#OTPText', String(otp).trim(), { delay: 25 });
+
+    let addResponseText = null;
+    const responseHandler = async (res) => {
+      if (res.url().includes('multiAuthentication/add')) {
+        try {
+          addResponseText = await res.text();
+        } catch (e) {}
+      }
+    };
+    page.on('response', responseHandler);
+
+    // Click Submit button (#close)
+    await page.click('#close');
+
+    // Wait for response or navigation to /main or /dashboardFeed
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const currentUrl = page.url();
+      if (currentUrl.includes('/main') || currentUrl.includes('/dashboardFeed')) {
+        break;
+      }
+      if (addResponseText) {
+        break;
+      }
+    }
+
+    page.off('response', responseHandler);
+
+    // Check addResponseText for errors
+    if (addResponseText) {
+      const text = addResponseText.trim();
+      if (text.includes('expiredOtp')) {
+        return { success: false, error: 'Your OTP has expired. Please sign in again.' };
+      }
+      if (text.includes('attempt')) {
+        return { success: false, error: 'Incorrect OTP entered multiple times. Please wait and try again.' };
+      }
+      if (text.includes('deactivated')) {
+        return { success: false, error: 'Too many incorrect attempts today. Please contact university admin.' };
+      }
+      if (text.startsWith('10|')) {
+        const parts = text.split('|');
+        let errorMsg = 'Invalid OTP. Please enter the correct code.';
+        if (parts[1]) {
+          const sub = parts[1].split('-');
+          if (sub[1]) errorMsg = sub[1].trim();
+        }
+        return { success: false, error: errorMsg };
+      }
+    }
+
+    // Wait for navigation if not yet navigated
+    if (!page.url().includes('/main') && !page.url().includes('/dashboardFeed')) {
+      try {
+        await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 10000 });
+      } catch (e) {}
+    }
+
+    if (!page.url().includes('/main') && !page.url().includes('/dashboardFeed')) {
+      const modalText = await page.evaluate(() => {
+        const alertEl = document.getElementById('alertContent');
+        return alertEl && alertEl.innerText ? alertEl.innerText.trim() : null;
+      }).catch(() => null);
+
+      if (modalText) {
+        return { success: false, error: modalText };
+      }
+    }
+
+    // Logged in successfully!
+    console.log(`Chitkara 2FA OTP verified successfully! Currently on: ${page.url()}`);
+    const scrapedData = await scrapeChitkaraPages(page);
+    return {
+      success: true,
+      ...scrapedData
+    };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+export async function resendChitkaraOtp(page) {
+  return await page.evaluate(() => {
+    if (typeof reSendOtpFoo === 'function') {
+      reSendOtpFoo();
+      return { success: true };
+    }
+    const resendBtn = document.getElementById('resendOtpSpan') || document.getElementById('sendOtp');
+    if (resendBtn) {
+      resendBtn.click();
+      return { success: true };
+    }
+    return { success: false, error: 'Resend button not found on page.' };
+  });
+}
+
+async function scrapeChitkaraPages(page) {
+  let combinedHtml = '';
+
+  // 1. Wait 3.5s for dashboardFeed to finish rendering DOM and AJAX feeds
+  await new Promise((r) => setTimeout(r, 3500));
+
+  try {
+    const feedHtml = await page.content();
+    if (feedHtml && !feedHtml.includes('404 Page Not Found')) {
+      combinedHtml += ' ' + feedHtml;
+    }
+  } catch (e) {}
+
+  // 2. Discover links on dashboard
+  let links = [];
+  try {
+    links = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('a[href]'))
+        .map(a => ({ text: (a.innerText || '').trim(), href: a.href }))
+        .filter(l => l.href && l.href.startsWith('http') && !l.href.includes('logout'));
+    });
+  } catch (e) {}
+
+  const findLink = (keyword) => {
+    const k = keyword.toLowerCase();
+    const found = links.find(l => l.href.toLowerCase().includes(k) || l.text.toLowerCase().includes(k));
+    return found ? found.href : null;
+  };
+
+  const attendanceCandidates = [
+    findLink('attendance'),
+    'https://cuiet.codebrigade.in/studentAttendance/displayGrid',
+    'https://cuiet.codebrigade.in/subjectAttendance/displayGrid',
+    'https://cuiet.codebrigade.in/studentAttendance'
+  ].filter(Boolean);
+
+  const detailsCandidates = [
+    findLink('studentdetails') || findLink('profile'),
+    'https://cuiet.codebrigade.in/studentDetails/displayGrid',
+    'https://cuiet.codebrigade.in/studentDetails'
+  ].filter(Boolean);
+
+  const mainPortalCandidates = [
+    'https://cuiet.codebrigade.in/main',
+    'https://cuiet.codebrigade.in/main/load'
+  ];
+
+  // 3. Fetch attendance page
+  for (const url of attendanceCandidates) {
+    try {
+      console.log(`Checking attendance URL: ${url}`);
+      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+      const html = await page.content();
+      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
+        console.log(`✅ Attendance found at: ${url} (length: ${html.length})`);
+        combinedHtml += ' ' + html;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  // 4. Fetch student details page & trigger NonCCE marks report
+  for (const url of detailsCandidates) {
+    try {
+      console.log(`Checking profile URL: ${url}`);
+      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+      
+      // Trigger studentDetails marks AJAX if present
+      try {
+        await page.evaluate(() => {
+          if (typeof createNonCce === 'function') createNonCce();
+          if (typeof createNonCceReport === 'function') createNonCceReport();
+        });
+        await new Promise((r) => setTimeout(r, 1500));
+      } catch (e) {}
+
+      const html = await page.content();
+      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
+        console.log(`✅ Profile details & marks found at: ${url} (length: ${html.length})`);
+        combinedHtml += ' ' + html;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  // 5. Fetch performance & marks module
+  const performanceCandidates = [
+    findLink('performance'),
+    findLink('mark'),
+    'https://cuiet.codebrigade.in/studentPerformanceParent/graphDisplay',
+    'https://cuiet.codebrigade.in/studentPerformanceParent/display',
+    'https://cuiet.codebrigade.in/studentMarks/displayGrid',
+    'https://cuiet.codebrigade.in/studentPerformanceParent'
+  ].filter(Boolean);
+
+  for (const url of performanceCandidates) {
+    try {
+      console.log(`Checking marks/performance URL: ${url}`);
+      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+      await new Promise((r) => setTimeout(r, 2000));
+      const html = await page.content();
+      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
+        console.log(`✅ Performance & marks found at: ${url} (length: ${html.length})`);
+        combinedHtml += ' ' + html;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  // 6. Fetch main portal layout
+  for (const url of mainPortalCandidates) {
+    try {
+      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+      const html = await page.content();
+      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
+        combinedHtml += ' ' + html;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  const cookies = await page.cookies();
+  const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+
+  return {
+    html: combinedHtml,
+    cookieHeader
+  };
+}

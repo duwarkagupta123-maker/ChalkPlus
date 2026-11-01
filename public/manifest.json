@@ -1,0 +1,19 @@
+{
+  "short_name": "CUIET Pro",
+  "name": "CUIET Chalkpad Pro - Student Portal",
+  "description": "Student Academic, Attendance & Results Intelligence Portal for Chitkara University",
+  "icons": [
+    {
+      "src": "https://cuiet.codebrigade.in/faviconCB.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#ffffff",
+  "theme_color": "#b91c1c",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "scope": "/"
+}
+

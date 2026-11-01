@@ -1,0 +1,498 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { 
+  Lock, 
+  User, 
+  ArrowRight, 
+  AlertCircle, 
+  Calendar, 
+  ShieldCheck,
+  Loader2,
+  KeyRound,
+  RotateCcw,
+  ChevronLeft,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  ExternalLink,
+  X
+} from 'lucide-react';
+
+export default function LoginPage() {
+  const { setStudentData, setToken } = useAuth();
+  const navigate = useNavigate();
+
+  // Complete official Chalkpad academic sessions list
+  const INITIAL_CHALKPAD_SESSIONS = [
+    { id: '20', name: 'JulDec2026', isCurrent: true },
+    { id: '19', name: 'JanJun2026' },
+    { id: '18', name: 'Jul-Dec2025' },
+    { id: '17', name: 'JanJun2025' },
+    { id: '11', name: 'Jul-Dec2024' },
+    { id: '10', name: 'JanJun2024' },
+    { id: '9', name: 'Jul-Dec2023' },
+    { id: '8', name: 'JanJun2023' },
+    { id: '7', name: 'Jul-Dec 2022' },
+    { id: '21', name: 'JanJun2027' },
+    { id: '27', name: 'JulDec2027' },
+    { id: '23', name: 'JanJun2028' },
+    { id: '24', name: 'JulDec2028' },
+    { id: '25', name: 'JanJun2029' },
+    { id: '26', name: 'JulDec2029' }
+  ];
+
+  // Helper to dynamically calculate current month session
+  const getCurrMonthSession = (list = INITIAL_CHALKPAD_SESSIONS) => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1; // 1-12
+    const targetPrefix = month >= 7 ? 'jul' : 'jan';
+
+    const match = list.find(s => {
+      const clean = s.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      return clean.includes(targetPrefix) && clean.includes(String(year));
+    });
+
+    return match ? match.id : '20';
+  };
+
+  // Login form states (defaulted automatically to current month session)
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [sessionId, setSessionId] = useState(() => getCurrMonthSession(INITIAL_CHALKPAD_SESSIONS));
+  const [sessions, setSessions] = useState(INITIAL_CHALKPAD_SESSIONS);
+
+  // 2FA OTP states
+  const [requiresOtp, setRequiresOtp] = useState(false);
+  const [authSessionId, setAuthSessionId] = useState(null);
+  const [otp, setOtp] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // Countdown timer for OTP resend
+  useEffect(() => {
+    let timer;
+    if (resendCooldown > 0) {
+      timer = setTimeout(() => setResendCooldown(resendCooldown - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  // Fetch real sessions from Chitkara server and auto-fill current month session
+  useEffect(() => {
+    fetch('/api/chalkpad/sessions')
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.sessions?.length > 0) {
+          setSessions(d.sessions);
+          const currentId = d.currentSessionId || getCurrMonthSession(d.sessions);
+          setSessionId(currentId);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Step 1: Submit Roll Number & Password
+  const handleUniversityLogin = async (e) => {
+    e.preventDefault();
+    if (!username.trim() || !password) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await fetch('/api/chalkpad/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password, sessionId })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        if (data.requiresOtp) {
+          // Chitkara university 2FA triggered
+          setRequiresOtp(true);
+          setAuthSessionId(data.authSessionId);
+          setOtpMessage(data.message || 'An OTP has been sent to your registered university mobile/email.');
+          setResendCooldown(30);
+          setOtp('');
+        } else if (data.studentData) {
+          // Direct login without OTP
+          if (data.token) {
+            setToken(data.token);
+            sessionStorage.setItem('cuiet_session_token', data.token);
+          }
+          setStudentData(data.studentData);
+          sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
+          navigate('/');
+        }
+      } else {
+        setError(data.error || 'Invalid University Roll Number or Password. Please check your credentials.');
+      }
+    } catch (err) {
+      setError('Portal connection error: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 2: Verify OTP
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (!otp.trim() || !authSessionId) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await fetch('/api/chalkpad/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authSessionId, otp: otp.trim() })
+      });
+      const data = await res.json();
+
+      if (data.success && data.studentData) {
+        if (data.token) {
+          setToken(data.token);
+          sessionStorage.setItem('cuiet_session_token', data.token);
+        }
+        setStudentData(data.studentData);
+        sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
+        navigate('/');
+      } else {
+        setError(data.error || 'Invalid OTP. Please check the code and try again.');
+      }
+    } catch (err) {
+      setError('OTP verification error: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 3: Resend OTP
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || !authSessionId) return;
+    setError(null);
+    try {
+      const res = await fetch('/api/chalkpad/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authSessionId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setResendCooldown(30);
+        setOtpMessage('A fresh OTP has been sent to your registered mobile/email.');
+      } else {
+        setError(data.error || 'Could not resend OTP. If the session expired, please enter your credentials again.');
+      }
+    } catch (err) {
+      setError('Resend error: ' + err.message);
+    }
+  };
+
+  const handleBackToLogin = () => {
+    setRequiresOtp(false);
+    setAuthSessionId(null);
+    setOtp('');
+    setError(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-red-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden">
+      {/* Background ambient glow */}
+      <div className="absolute top-0 right-0 w-96 h-96 bg-red-600/10 rounded-full blur-3xl pointer-events-none"></div>
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-red-800/10 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div className="max-w-md w-full relative z-10">
+        {/* University Header */}
+        <div className="text-center mb-8">
+          <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 items-center justify-center text-white shadow-xl shadow-red-600/30 font-black text-2xl mb-4">
+            CU
+          </div>
+          <h1 className="text-3xl font-black text-white tracking-tight">
+            CUIET <span className="text-red-500">CHALKPAD</span>
+          </h1>
+          <p className="text-sm text-slate-300 mt-1">
+            Chitkara University Official Student Academic Portal
+          </p>
+        </div>
+
+        {/* Main Card */}
+        <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
+          
+          {/* Card Header */}
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+            <div>
+              <h2 className="text-lg font-black text-slate-900">
+                {requiresOtp ? '2FA Verification' : 'Student Sign In'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {requiresOtp 
+                  ? 'Enter the security code sent by Chitkara'
+                  : 'Enter your university roll number and password'}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-red-100 text-red-700">
+              {requiresOtp ? 'Step 2 of 2' : 'Live Gateway'}
+            </span>
+          </div>
+
+          {/* Error Notice */}
+          {error && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold leading-relaxed">
+              <div className="flex items-center gap-2 font-bold mb-1">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>Authentication Notice</span>
+              </div>
+              <p>{error}</p>
+            </div>
+          )}
+
+          {/* VIEW 1: 2FA OTP SCREEN */}
+          {requiresOtp ? (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium leading-relaxed flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-emerald-950">Chitkara Security Verification</p>
+                  <p className="mt-0.5">{otpMessage}</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Enter One-Time Password (OTP)
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    placeholder="Enter OTP"
+                    required
+                    value={otp}
+                    onChange={e => setOtp(e.target.value)}
+                    className="w-full text-base font-mono font-bold tracking-widest text-center pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || !otp.trim()}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider transition-all shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 mt-2"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying OTP & Loading Dashboard...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Verify & Open Dashboard</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={resendCooldown > 0}
+                  className="text-xs font-bold text-slate-600 hover:text-slate-900 disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleBackToLogin}
+                  className="text-xs font-bold text-red-600 hover:text-red-800 flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Change Roll No</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            /* VIEW 2: UNIVERSITY CREDENTIALS SCREEN */
+            <form onSubmit={handleUniversityLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  University Roll No / Student ID
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="e.g. 251099XXXX"
+                    required
+                    value={username}
+                    onChange={e => setUsername(e.target.value)}
+                    className="w-full text-xs font-mono font-bold pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700">
+                    Chalkpad Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(true)}
+                    className="text-[11px] text-red-600 hover:text-red-800 font-semibold transition"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Enter your university password"
+                    required
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    className="w-full text-xs font-medium pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1 transition"
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700">
+                    Academic Session
+                  </label>
+                  <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                    Current Term Auto-selected
+                  </span>
+                </div>
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    value={sessionId}
+                    onChange={e => setSessionId(e.target.value)}
+                    className="w-full text-xs font-semibold pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-red-500 bg-white"
+                  >
+                    {sessions.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.id === '20' || s.isCurrent ? `★ ${s.name} (Current Active Session)` : s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider transition-all shadow-lg shadow-red-600/30 flex items-center justify-center gap-2 mt-2"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Connecting to Chitkara Gateway...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Sign In with University ID</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          <div className="mt-5 pt-4 border-t border-slate-100 text-center">
+            <span className="text-[11px] text-slate-400">
+              Only real student accounts provided by Chitkara University are supported.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Forgot Password Recovery Modal */}
+      {showForgotModal && (
+        <div 
+          onClick={() => setShowForgotModal(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-md w-full bg-white rounded-3xl overflow-hidden shadow-2xl p-6 sm:p-7 border border-slate-100"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 text-red-600" />
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Chalkpad Password Recovery
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowForgotModal(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
+              <p>
+                Chitkara University manages student password resets directly through the official Chalkpad authentication server.
+              </p>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <span className="font-bold text-slate-900 block text-xs">How to reset your password:</span>
+                <ol className="list-decimal pl-4 space-y-1 text-slate-700">
+                  <li>Open the official Chitkara recovery portal.</li>
+                  <li>Enter your registered <strong>Roll Number</strong> or <strong>Official Email</strong>.</li>
+                  <li>An OTP or reset link will be sent to your registered university mobile & email.</li>
+                </ol>
+              </div>
+
+              <div className="pt-2">
+                <a
+                  href="https://cuiet.codebrigade.in/forgotPassword/display"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-md shadow-red-600/25"
+                >
+                  <span>Open Official Chalkpad Recovery Portal</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                <strong>Need IT Helpdesk Support?</strong><br />
+                If your registered phone number or email is inactive, contact the university administrative desk at <strong>helpdesk@chitkara.edu.in</strong>.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
