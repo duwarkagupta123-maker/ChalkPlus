@@ -204,22 +204,43 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-red-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden">
-      {/* Background ambient glow */}
-      <div className="absolute top-0 right-0 w-96 h-96 bg-red-600/10 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute bottom-0 left-0 w-96 h-96 bg-red-800/10 rounded-full blur-3xl pointer-events-none"></div>
+    <div className="min-h-screen relative flex flex-col justify-center items-center px-4 py-12 overflow-hidden bg-slate-950">
+      {/* Chitkara University Campus Background Image */}
+      <div 
+        className="absolute inset-0 bg-cover bg-center bg-no-repeat transform scale-105"
+        style={{
+          backgroundImage: "url('/images/chitkara-campus.jpg')",
+        }}
+      />
+
+      {/* Dark Ambient Glassmorphic Overlay for Contrast & Readability */}
+      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/85 via-slate-900/80 to-slate-950/90 backdrop-blur-[2px]" />
+
+      {/* Red Ambient Glows */}
+      <div className="absolute top-0 right-0 w-96 h-96 bg-red-600/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-red-800/20 rounded-full blur-3xl pointer-events-none" />
+
+      {/* Campus Location Badge */}
+      <div className="absolute top-4 left-4 sm:top-6 sm:left-6 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white text-[11px] font-semibold">
+        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span className="text-slate-200">Chitkara University • Punjab Campus</span>
+      </div>
 
       <div className="max-w-md w-full relative z-10">
-        {/* University Header */}
+        {/* University & App Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 items-center justify-center text-white shadow-xl shadow-red-600/30 font-black text-2xl mb-4">
-            CU
+          <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 items-center justify-center text-white shadow-2xl shadow-red-600/40 font-black text-2xl mb-4 border border-white/20 transform hover:scale-105 transition">
+            C+
           </div>
-          <h1 className="text-3xl font-black text-white tracking-tight">
-            CUIET <span className="text-red-500">CHALKPAD</span>
+          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight flex items-center justify-center gap-1.5">
+            <span>Chalk</span>
+            <span className="text-red-500">Plus</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-md bg-red-600/30 text-red-300 border border-red-500/30 font-bold tracking-wider uppercase ml-1">
+              PRO
+            </span>
           </h1>
-          <p className="text-sm text-slate-300 mt-1">
-            Chitkara University Official Student Academic Portal
+          <p className="text-xs sm:text-sm text-slate-300 mt-1.5 font-medium">
+            Chitkara University Academic Intelligence Portal
           </p>
         </div>
 

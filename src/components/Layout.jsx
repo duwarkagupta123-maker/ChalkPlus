@@ -104,7 +104,7 @@ export default function Layout({ children }) {
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1.5 font-medium text-slate-200">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-              CUIET Student Portal
+              ChalkPlus Academic Portal
             </span>
             <span className="hidden md:inline text-slate-600">|</span>
             <span className="hidden md:inline text-slate-400">
@@ -142,16 +142,16 @@ export default function Layout({ children }) {
               onClick={() => navigate('/')} 
               className="flex items-center gap-2.5 cursor-pointer select-none shrink-0"
             >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center text-white shadow-md shadow-red-500/20 font-black text-lg">
-                CU
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center text-white shadow-md shadow-red-500/20 font-black text-sm">
+                C+
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="font-extrabold text-base tracking-tight text-slate-900">
-                    CUIET <span className="text-red-600 font-black">CHALKPAD</span>
+                    Chalk<span className="text-red-600 font-black">Plus</span>
                   </span>
                   <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-red-100 text-red-800 tracking-wider">
-                    STUDENT
+                    PRO
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 hidden sm:block">
