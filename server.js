@@ -26,6 +26,28 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'chalkplus-api', timestamp: new Date().toISOString() });
 });
 
+app.get('/api/debug-chrome', async (req, res) => {
+  try {
+    const { getChromeExecutablePath } = await import('./src/utils/chalkpadScraper.js');
+    const p = await getChromeExecutablePath();
+    const { exec } = await import('child_process');
+    if (!p || !fs.existsSync(p)) {
+      return res.json({ resolvedPath: p, exists: false, error: 'Executable not found on disk' });
+    }
+    exec(`"${p}" --version`, { timeout: 10000 }, (err, stdout, stderr) => {
+      res.json({
+        resolvedPath: p,
+        exists: true,
+        version: stdout ? stdout.trim() : null,
+        error: err ? err.message : null,
+        stderr: stderr ? stderr.trim() : null
+      });
+    });
+  } catch (err) {
+    res.json({ error: err.message, stack: err.stack });
+  }
+});
+
 // Pure in-memory session store - Zero disk persistence (information vanishes on session end)
 const inMemoryStudentSessions = new Map();
 

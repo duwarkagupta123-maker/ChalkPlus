@@ -130,7 +130,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
   const executablePath = await getChromeExecutablePath();
   const launchOptions = {
     headless: 'new',
-    pipe: true,
+    timeout: 30000,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
