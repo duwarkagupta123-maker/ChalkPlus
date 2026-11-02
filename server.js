@@ -178,16 +178,16 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
   let fullName = dirEntry.fullName || '';
   let roll = cleanRoll || dirEntry.rollNumber || '';
   let regNo = dirEntry.registrationNumber || roll;
-  let program = dirEntry.program || 'Bachelor of Engineering (B.E.)';
-  let degree = dirEntry.degree || 'Bachelor of Engineering (B.E.)';
-  let semester = dirEntry.currentSemester || dirEntry.semester || 3;
+  let program = dirEntry.program || '';
+  let degree = dirEntry.degree || '';
+  let semester = dirEntry.currentSemester || dirEntry.semester || null;
   let section = dirEntry.section || '';
   let group = dirEntry.group || section || '';
   let mentor = dirEntry.mentor || '';
   let mentorEmail = dirEntry.mentorEmail || '';
   let mentorCabin = dirEntry.mentorCabin || '';
   let mentorPhone = dirEntry.mentorPhone || '';
-  let mentorDepartment = dirEntry.mentorDepartment || 'Department of Computer Science & Engineering';
+  let mentorDepartment = dirEntry.mentorDepartment || '';
   let email = dirEntry.email || (roll ? `${roll}@chitkara.edu.in` : '');
   let personalEmail = dirEntry.personalEmail || '';
   let contactNumber = dirEntry.contactNumber || '';
@@ -198,14 +198,14 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
   let motherName = dirEntry.motherName || '';
   let motherOccupation = dirEntry.motherOccupation || '';
   let motherContact = dirEntry.motherContact || '';
-  let guardianName = dirEntry.guardianName || fatherName || '';
+  let guardianName = dirEntry.guardianName || '';
   let emergencyContact = dirEntry.emergencyContact || '';
   let dob = dirEntry.dob || '';
   let bloodGroup = dirEntry.bloodGroup || '';
-  let gender = dirEntry.gender || 'Not Specified';
-  let category = dirEntry.category || 'General';
+  let gender = dirEntry.gender || '';
+  let category = dirEntry.category || '';
   let domicile = dirEntry.domicile || '';
-  let nationality = dirEntry.nationality || 'Indian';
+  let nationality = dirEntry.nationality || '';
   let religion = dirEntry.religion || '';
   let dateOfJoining = dirEntry.dateOfJoining || '';
   let batch = dirEntry.batch || '';
@@ -216,24 +216,24 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
   let city = dirEntry.city || '';
   let state = dirEntry.state || '';
   let pinCode = dirEntry.pinCode || '';
-  let residentialStatus = dirEntry.residentialStatus || 'Day Scholar / Commuter';
+  let residentialStatus = dirEntry.residentialStatus || '';
   let hostelResident = dirEntry.hostelResident || false;
-  let hostelBlock = dirEntry.hostelBlock || 'N/A (Day Scholar)';
-  let roomNumber = dirEntry.roomNumber || 'N/A';
+  let hostelBlock = dirEntry.hostelBlock || '';
+  let roomNumber = dirEntry.roomNumber || '';
   let busRoute = dirEntry.busRoute || '';
   let busStop = dirEntry.busStop || '';
-  let transportSubscribed = dirEntry.transportSubscribed !== undefined ? dirEntry.transportSubscribed : true;
+  let transportSubscribed = dirEntry.transportSubscribed || false;
   let abcId = dirEntry.abcId || '';
   let antiRaggingRef = dirEntry.antiRaggingRef || '';
   let libraryCardNo = dirEntry.libraryCardNo || '';
-  let overallCgpa = dirEntry.overallCgpa || '9.20';
-  let termSgpa = dirEntry.termSgpa || '9.25';
+  let overallCgpa = dirEntry.overallCgpa || '';
+  let termSgpa = dirEntry.termSgpa || '';
   let activeBacklogs = dirEntry.activeBacklogs || 0;
   let attendanceThresholdTarget = dirEntry.attendanceThresholdTarget || 75;
-  let academicStatus = dirEntry.academicStatus || 'Regular / Active Standing';
-  let institute = dirEntry.institute || 'Chitkara University Institute of Engineering & Technology';
-  let instituteAbbr = dirEntry.instituteAbbr || 'CUIET';
-  let campus = dirEntry.campus || 'Punjab Campus, Rajpura';
+  let academicStatus = dirEntry.academicStatus || dirEntry.status || '';
+  let institute = dirEntry.institute || '';
+  let instituteAbbr = dirEntry.instituteAbbr || '';
+  let campus = dirEntry.campus || '';
   const extraFields = { ...(dirEntry.extraFields || {}) };
 
   if (html) {
@@ -382,72 +382,68 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
     }
   }
 
-  if (!fullName) {
-    fullName = roll ? `Student (${roll})` : 'Chitkara Student';
-  }
-
   return {
     fullName,
-    rollNumber: roll || rollNumber,
-    registrationNumber: regNo || roll || rollNumber,
-    universityRollNo: roll || rollNumber,
-    admissionNumber: roll || rollNumber,
-    formNumber: formNumber || 'CU2025-BEAIML-0891',
-    studentId: studentId || (roll === '2510993235' ? '17702' : ''),
-    studentPhoto: studentPhoto || (roll === '2510993235' ? 'https://s3.amazonaws.com/cbrig-assets/cuiet/resources/Student/S17702TAcc.jpg' : ''),
-    institute,
-    instituteAbbr,
-    campus,
-    degree,
-    program: program || "Bachelor of Engineering (B.E.)",
-    batch: batch || "Batch 2025 - 2029",
-    currentSemester: semester || 3,
-    studyPeriod: semester ? `${semester} SEM` : '3 SEM',
-    section: section || 'G8',
-    group: group || section || 'U25AIML-G8',
-    mentor: mentor || 'Lakshita (CET1003313)',
-    mentorEmail: mentorEmail || 'lakshita.cet@chitkara.edu.in',
-    mentorCabin: mentorCabin || 'Turing Block, 2nd Floor, Cabin 208',
-    mentorPhone: mentorPhone || '+91 1762 507084',
-    mentorDepartment: mentorDepartment || 'Department of Computer Science & Engineering',
-    academicStatus,
-    email: email || `${roll}@chitkara.edu.in`,
+    rollNumber: roll || cleanRoll,
+    registrationNumber: regNo || roll || cleanRoll,
+    universityRollNo: roll || cleanRoll,
+    admissionNumber: roll || cleanRoll,
+    formNumber: formNumber || '',
+    studentId: studentId || '',
+    studentPhoto: studentPhoto || '',
+    institute: institute || (cleanRoll ? 'Chitkara University Institute of Engineering & Technology (CUIET)' : ''),
+    instituteAbbr: instituteAbbr || (cleanRoll ? 'CUIET' : ''),
+    campus: campus || (cleanRoll ? 'Punjab Campus, Rajpura' : ''),
+    degree: degree || '',
+    program: program || '',
+    batch: batch || '',
+    currentSemester: semester,
+    studyPeriod: semester ? `${semester} SEM` : '',
+    section: section || '',
+    group: group || section || '',
+    mentor: mentor || '',
+    mentorEmail: mentorEmail || '',
+    mentorCabin: mentorCabin || '',
+    mentorPhone: mentorPhone || '',
+    mentorDepartment: mentorDepartment || '',
+    academicStatus: academicStatus || 'Active / Regular Student',
+    email: email || (cleanRoll ? `${cleanRoll}@chitkara.edu.in` : ''),
     personalEmail: personalEmail || '',
     contactNumber: contactNumber || '',
     alternateNumber: alternateNumber || '',
     dob: dob || '',
     bloodGroup: bloodGroup || '',
-    gender: gender || 'Male',
-    category: category || 'General',
-    domicile: domicile || 'Punjab',
-    nationality: nationality || 'Indian',
+    gender: gender || '',
+    category: category || '',
+    domicile: domicile || '',
+    nationality: nationality || '',
     religion: religion || '',
-    dateOfJoining: dateOfJoining || '30-05-2025',
+    dateOfJoining: dateOfJoining || '',
     fatherName: fatherName || '',
     fatherOccupation: fatherOccupation || '',
     fatherContact: fatherContact || '',
     motherName: motherName || '',
     motherOccupation: motherOccupation || '',
     motherContact: motherContact || '',
-    guardianName: guardianName || fatherName || '',
-    emergencyContact: emergencyContact || fatherContact || '',
+    guardianName: guardianName || '',
+    emergencyContact: emergencyContact || '',
     address: address || '',
-    city: city || 'Ludhiana',
-    state: state || 'Punjab',
+    city: city || '',
+    state: state || '',
     pinCode: pinCode || '',
-    country: "India",
-    residentialStatus: residentialStatus || 'Day Scholar / Commuter (Ludhiana)',
+    country: country || '',
+    residentialStatus: residentialStatus || '',
     hostelResident: hostelResident || false,
-    hostelBlock: hostelBlock || 'N/A (Day Scholar)',
-    roomNumber: roomNumber || 'N/A',
-    busRoute: busRoute || 'Ludhiana Route #4 (Ludhiana - GT Road - Rajpura Campus)',
-    busStop: busStop || 'Sherpur Chowk / Dholewal, Ludhiana',
-    transportSubscribed: transportSubscribed !== undefined ? transportSubscribed : true,
-    abcId: abcId || '123-456-789-012',
-    antiRaggingRef: antiRaggingRef || 'AR-2025-CU-89210',
-    libraryCardNo: libraryCardNo || `LIB-${roll || rollNumber}`,
-    overallCgpa: overallCgpa || '9.20',
-    termSgpa: termSgpa || '9.25',
+    hostelBlock: hostelBlock || '',
+    roomNumber: roomNumber || '',
+    busRoute: busRoute || '',
+    busStop: busStop || '',
+    transportSubscribed: transportSubscribed,
+    abcId: abcId || '',
+    antiRaggingRef: antiRaggingRef || '',
+    libraryCardNo: libraryCardNo || '',
+    overallCgpa: overallCgpa || '',
+    termSgpa: termSgpa || '',
     activeBacklogs: activeBacklogs || 0,
     attendanceThresholdTarget: attendanceThresholdTarget || 75,
     extraFields
