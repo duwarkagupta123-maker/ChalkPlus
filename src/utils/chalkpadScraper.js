@@ -91,10 +91,14 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
 
   try {
     const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
 
-    // Prevent detection
+    // Prevent headless browser & automation detection
     await page.evaluateOnNewDocument(() => {
       Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+      window.chrome = { runtime: {} };
+      Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+      Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
     });
 
     await page.setUserAgent(
@@ -127,27 +131,63 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       }
     } catch (e) {}
 
-    // Wait 2.5s for Cloudflare Turnstile to mount into #loginCaptcha
-    await new Promise((r) => setTimeout(r, 2500));
+    // Wait for Turnstile to mount and solve
+    console.log(`Resolving Cloudflare Turnstile verification for ${username}...`);
+    let turnstileToken = null;
 
-    // Click Turnstile widget to trigger Cloudflare verification
-    const captchaEl = await page.$('#loginCaptcha');
-    if (captchaEl) {
-      const box = await captchaEl.boundingBox();
-      if (box) {
-        await page.mouse.click(box.x + 30, box.y + 25);
-      }
-    }
-
-    // Wait up to 8s for Turnstile token to be populated
-    for (let i = 0; i < 16; i++) {
-      const token = await page.evaluate(() => {
+    // Wait up to 20 seconds for Turnstile to verify and populate cf-turnstile-response
+    for (let attempt = 0; attempt < 40; attempt++) {
+      turnstileToken = await page.evaluate(() => {
         const el = document.querySelector('[name="cf-turnstile-response"]');
-        return el && el.value ? el.value : null;
+        return el && el.value && el.value.length > 20 ? el.value : null;
       });
-      if (token) break;
+
+      if (turnstileToken) {
+        console.log(`✅ Turnstile token acquired (${turnstileToken.length} chars) on attempt ${attempt + 1}!`);
+        break;
+      }
+
+      // If token not yet present, find Turnstile frame and click it
+      try {
+        const frames = page.frames();
+        const turnstileFrame = frames.find(f => 
+          f.url().includes('challenges.cloudflare.com') || f.url().includes('turnstile')
+        );
+
+        if (turnstileFrame) {
+          const body = await turnstileFrame.$('body');
+          if (body) {
+            const box = await body.boundingBox();
+            if (box) {
+              await page.mouse.click(box.x + 25, box.y + 25);
+            }
+          }
+        } else {
+          // If frame not yet attached, click #loginCaptcha container
+          const captchaEl = await page.$('#loginCaptcha');
+          if (captchaEl) {
+            const box = await captchaEl.boundingBox();
+            if (box) {
+              await page.mouse.click(box.x + 30, box.y + 25);
+            }
+          }
+        }
+      } catch (clickErr) {}
+
       await new Promise((r) => setTimeout(r, 500));
     }
+
+    if (!turnstileToken) {
+      console.warn(`Turnstile token could not be acquired within timeout for ${username}.`);
+      await browser.close();
+      return {
+        success: false,
+        error: 'University security check (Turnstile Captcha) timed out. Please try logging in again.'
+      };
+    }
+
+    // Brief stabilization pause before form submission
+    await new Promise((r) => setTimeout(r, 600));
 
     // Click submit button
     const submitBtn = await page.$('input[type="image"]');

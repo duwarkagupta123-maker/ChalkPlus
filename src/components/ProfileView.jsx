@@ -1,20 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  User, 
-  GraduationCap, 
-  Mail, 
-  Phone, 
-  MapPin, 
-  ShieldCheck, 
-  Award, 
-  BookOpen, 
-  Calendar, 
-  Building, 
-  Heart, 
-  Home, 
-  Edit3, 
-  Check, 
-  ArrowRight, 
+import {
+  User,
+  GraduationCap,
+  Mail,
+  Phone,
+  MapPin,
+  ShieldCheck,
+  Award,
+  BookOpen,
+  Calendar,
+  Building,
+  Heart,
+  Home,
+  Edit3,
+  Check,
+  ArrowRight,
   BadgeCheck,
   Search,
   CheckCircle2,
@@ -149,10 +149,10 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
           p.hostelBlock && p.hostelBlock !== 'N/A' && { label: 'Hostel Accommodation Block', value: p.hostelBlock, icon: Building },
           p.roomNumber && p.roomNumber !== 'N/A' && { label: 'Hostel Room Number', value: p.roomNumber, icon: Home },
           p.address && { label: 'Permanent Registered Address', value: p.address, icon: MapPin },
-          (p.city || p.state || p.pinCode) && { 
-            label: 'City, State & Postal PIN', 
-            value: [p.city, p.state, p.pinCode].filter(Boolean).join(', '), 
-            icon: MapPin 
+          (p.city || p.state || p.pinCode) && {
+            label: 'City, State & Postal PIN',
+            value: [p.city, p.state, p.pinCode].filter(Boolean).join(', '),
+            icon: MapPin
           },
         ].filter(Boolean)
       },
@@ -225,9 +225,9 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
             {/* Real University Photo if available, otherwise fallback initials */}
             <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-white/40 shadow-2xl bg-slate-900 shrink-0 group">
               {p.studentPhoto ? (
-                <img 
-                  src={p.studentPhoto} 
-                  alt={p.fullName || 'Student'} 
+                <img
+                  src={p.studentPhoto}
+                  alt={p.fullName || 'Student'}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
@@ -335,14 +335,14 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                 Local edits are preserved for your current session
               </p>
             </div>
-            <button 
+            <button
               onClick={() => setIsEditing(false)}
               className="text-xs text-slate-400 hover:text-slate-700 px-3 py-1.5 rounded-lg hover:bg-slate-100"
             >
               Close
             </button>
           </div>
-          
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">Full Name</label>
@@ -432,15 +432,14 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Attendance Summary */}
         {hasAttendance && (
-          <div 
+          <div
             onClick={() => setActiveTab('attendance')}
             className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Live Attendance</span>
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                attendancePct >= 75 ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'
-              }`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${attendancePct >= 75 ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'
+                }`}>
                 <Calendar className="w-4 h-4" />
               </div>
             </div>
@@ -448,9 +447,8 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
               <span className="text-3xl font-extrabold text-slate-900 font-mono">
                 {attendancePct}%
               </span>
-              <span className={`text-xs font-bold ${
-                attendancePct >= 75 ? 'text-emerald-600' : 'text-red-600'
-              }`}>
+              <span className={`text-xs font-bold ${attendancePct >= 75 ? 'text-emerald-600' : 'text-red-600'
+                }`}>
                 {attendancePct >= 75 ? 'Criteria Met' : 'Under 75%'}
               </span>
             </div>
@@ -483,7 +481,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
 
         {/* Enrolled Courses Count */}
         {enrolledSubjectsCount > 0 && (
-          <div 
+          <div
             onClick={() => setActiveTab('attendance')}
             className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group"
           >
@@ -536,7 +534,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
               className="w-full pl-10 pr-4 py-2 text-xs font-medium border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500 bg-slate-50 focus:bg-white transition"
             />
             {searchQuery && (
-              <button 
+              <button
                 onClick={() => setSearchQuery('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 font-bold"
               >
@@ -567,18 +565,16 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                   setActiveCategory(sec.id);
                   setSearchQuery('');
                 }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                  isActive 
-                    ? 'bg-red-600 text-white shadow-md shadow-red-600/30' 
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900'
-                }`}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${isActive
+                  ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-500'}`} />
                 <span>{sec.label}</span>
                 {sec.badge && (
-                  <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}>
+                  <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                    }`}>
                     {sec.badge}
                   </span>
                 )}
@@ -829,13 +825,12 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                   {activeSectionData.fields.map((field, idx) => {
                     const FieldIcon = field.icon || User;
                     return (
-                      <div 
-                        key={idx} 
-                        className={`p-3.5 rounded-2xl border transition-all ${
-                          field.highlight 
-                            ? 'bg-red-50/50 border-red-200' 
-                            : 'bg-slate-50/60 border-slate-200/60 hover:bg-slate-50'
-                        }`}
+                      <div
+                        key={idx}
+                        className={`p-3.5 rounded-2xl border transition-all ${field.highlight
+                          ? 'bg-red-50/50 border-red-200'
+                          : 'bg-slate-50/60 border-slate-200/60 hover:bg-slate-50'
+                          }`}
                       >
                         <div className="flex items-center gap-2 mb-1">
                           <FieldIcon className="w-3.5 h-3.5 text-slate-400" />
@@ -848,7 +843,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                             </span>
                           )}
                         </div>
-                        
+
                         <p className={`text-sm font-bold text-slate-900 break-words ${field.isMono ? 'font-mono' : ''}`}>
                           {field.value}
                         </p>
@@ -913,7 +908,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
               </div>
               <div className="space-y-2 text-xs font-bold pt-1">
                 {hasAttendance && (
-                  <button 
+                  <button
                     onClick={() => setActiveTab('attendance')}
                     className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white transition shadow-md shadow-red-600/30"
                   >
@@ -921,14 +916,14 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
-                <button 
+                <button
                   onClick={() => setActiveTab('calculator')}
                   className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
                 >
                   <span>Attendance & Bunk Calculator</span>
                   <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
                 </button>
-                <button 
+                <button
                   onClick={() => setActiveCategory('idcard')}
                   className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
                 >
