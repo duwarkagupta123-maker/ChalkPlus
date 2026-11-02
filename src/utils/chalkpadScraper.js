@@ -1,8 +1,8 @@
-import puppeteer from 'puppeteer-core';
+import puppeteer from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
 
-export function getChromeExecutablePath() {
+export async function getChromeExecutablePath() {
   if (process.env.PUPPETEER_EXECUTABLE_PATH) {
     if (fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
       return process.env.PUPPETEER_EXECUTABLE_PATH;
@@ -10,41 +10,85 @@ export function getChromeExecutablePath() {
   }
 
   const platform = process.platform;
-  const candidates = [];
 
+  // 1. On macOS, prefer official Google Chrome app (avoids automation flags)
   if (platform === 'darwin') {
-    candidates.push(
+    const macCandidates = [
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       '/Applications/Chromium.app/Contents/MacOS/Chromium',
       '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
       '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
       '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
-    );
-  } else if (platform === 'win32') {
+    ];
+    for (const p of macCandidates) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+
+  // 2. On Windows, check standard installation directories
+  if (platform === 'win32') {
     const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
     const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
     const localAppData = process.env.LOCALAPPDATA || '';
-    candidates.push(
+    const winCandidates = [
       path.join(programFiles, 'Google\\Chrome\\Application\\chrome.exe'),
       path.join(programFilesX86, 'Google\\Chrome\\Application\\chrome.exe'),
       path.join(localAppData, 'Google\\Chrome\\Application\\chrome.exe'),
       path.join(programFiles, 'Microsoft\\Edge\\Application\\msedge.exe'),
       path.join(programFilesX86, 'Microsoft\\Edge\\Application\\msedge.exe')
-    );
-  } else {
-    // Linux / Docker / Cloud environments
-    candidates.push(
-      '/usr/bin/google-chrome-stable',
-      '/usr/bin/google-chrome',
-      '/usr/bin/chromium-browser',
-      '/usr/bin/chromium',
-      '/snap/bin/chromium'
-    );
+    ];
+    for (const p of winCandidates) {
+      if (fs.existsSync(p)) return p;
+    }
   }
 
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      return p;
+  // 3. On Linux, check standard system binaries
+  const linuxCandidates = [
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium',
+    '/snap/bin/chromium'
+  ];
+  for (const p of linuxCandidates) {
+    if (fs.existsSync(p)) return p;
+  }
+
+  // 4. Try Puppeteer's bundled/downloaded browser binary (installed via postinstall)
+  try {
+    const defaultPath = await puppeteer.executablePath();
+    if (defaultPath && fs.existsSync(defaultPath)) {
+      return defaultPath;
+    }
+  } catch (e) {}
+
+  // 5. Scan cloud container cache directories on Linux (Render, Railway, etc.)
+  const cacheDirs = [
+    '/opt/render/.cache/puppeteer',
+    path.join(process.env.HOME || '', '.cache/puppeteer')
+  ];
+
+  for (const dir of cacheDirs) {
+    if (fs.existsSync(dir)) {
+      try {
+        const findBinary = (d, depth = 0) => {
+          if (depth > 6) return null;
+          const files = fs.readdirSync(d);
+          for (const f of files) {
+            const full = path.join(d, f);
+            const stat = fs.statSync(full);
+            if (stat.isDirectory()) {
+              const res = findBinary(full, depth + 1);
+              if (res) return res;
+            } else if ((f === 'chrome' || f === 'chromium') && (stat.mode & 0o111)) {
+              return full;
+            }
+          }
+          return null;
+        };
+        const found = findBinary(dir);
+        if (found) return found;
+      } catch (e) {}
     }
   }
 
@@ -71,8 +115,17 @@ function parseChalkpadErrorMessage(raw) {
   return trimmed.replace(/\[x\]/g, '').trim() || 'Authentication failed. Please verify your credentials.';
 }
 
+async function safeClick(page, x, y, timeoutMs = 2000) {
+  try {
+    await Promise.race([
+      page.mouse.click(x, y),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Click timed out')), timeoutMs))
+    ]);
+  } catch (err) {}
+}
+
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
-  const executablePath = getChromeExecutablePath();
+  const executablePath = await getChromeExecutablePath();
   const browser = await puppeteer.launch({
     executablePath,
     headless: 'new',
@@ -137,10 +190,12 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
 
     // Wait up to 20 seconds for Turnstile to verify and populate cf-turnstile-response
     for (let attempt = 0; attempt < 40; attempt++) {
-      turnstileToken = await page.evaluate(() => {
-        const el = document.querySelector('[name="cf-turnstile-response"]');
-        return el && el.value && el.value.length > 20 ? el.value : null;
-      });
+      try {
+        turnstileToken = await page.evaluate(() => {
+          const el = document.querySelector('[name="cf-turnstile-response"]');
+          return el && el.value && el.value.length > 20 ? el.value : null;
+        });
+      } catch (evalErr) {}
 
       if (turnstileToken) {
         console.log(`✅ Turnstile token acquired (${turnstileToken.length} chars) on attempt ${attempt + 1}!`);
@@ -158,8 +213,9 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
           const body = await turnstileFrame.$('body');
           if (body) {
             const box = await body.boundingBox();
-            if (box) {
-              await page.mouse.click(box.x + 25, box.y + 25);
+            if (box && typeof box.x === 'number' && typeof box.y === 'number') {
+              console.log(`[Attempt ${attempt + 1}] Clicking Turnstile iframe at (${box.x + 25}, ${box.y + 25})...`);
+              await safeClick(page, box.x + 25, box.y + 25);
             }
           }
         } else {
@@ -168,11 +224,13 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
           if (captchaEl) {
             const box = await captchaEl.boundingBox();
             if (box) {
-              await page.mouse.click(box.x + 30, box.y + 25);
+              await safeClick(page, box.x + 30, box.y + 25);
             }
           }
         }
-      } catch (clickErr) {}
+      } catch (clickErr) {
+        console.log(`Click attempt error:`, clickErr.message);
+      }
 
       await new Promise((r) => setTimeout(r, 500));
     }
