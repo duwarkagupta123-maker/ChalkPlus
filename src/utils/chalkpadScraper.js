@@ -138,8 +138,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       '--window-size=1280,800',
       '--disable-dev-shm-usage',
       '--disable-gpu',
-      '--disable-extensions',
-      '--host-resolver-rules=MAP cuiet.codebrigade.in 13.205.172.168, MAP *.codebrigade.in 13.205.172.168'
+      '--disable-extensions'
     ]
   };
 
@@ -178,8 +177,8 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
     });
 
     await page.goto('https://cuiet.codebrigade.in/loginManager/load', {
-      waitUntil: 'networkidle2',
-      timeout: 30000
+      waitUntil: 'domcontentloaded',
+      timeout: 20000
     });
 
     // Enter university credentials
