@@ -62,10 +62,12 @@ export async function getChromeExecutablePath() {
     }
   } catch (e) {}
 
-  // 5. Scan cloud container cache directories on Linux (Render, Railway, etc.)
+  // 5. Scan cloud container cache directories on Linux (Render, Railway, local project cache, etc.)
   const cacheDirs = [
+    path.join(process.cwd(), '.cache', 'puppeteer'),
+    path.resolve('.cache/puppeteer'),
     '/opt/render/.cache/puppeteer',
-    path.join(process.env.HOME || '', '.cache/puppeteer')
+    path.join(process.env.HOME || '', '.cache', 'puppeteer')
   ];
 
   for (const dir of cacheDirs) {
@@ -92,13 +94,13 @@ export async function getChromeExecutablePath() {
     }
   }
 
-  // Fallback defaults
-  if (platform === 'darwin') {
+  // Fallback defaults if physically present on disk
+  if (platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')) {
     return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  } else if (platform === 'win32') {
+  } else if (platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')) {
     return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   }
-  return '/usr/bin/google-chrome-stable';
+  return null;
 }
 
 function parseChalkpadErrorMessage(raw) {
@@ -126,8 +128,7 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
   const executablePath = await getChromeExecutablePath();
-  const browser = await puppeteer.launch({
-    executablePath,
+  const launchOptions = {
     headless: 'new',
     pipe: true,
     args: [
@@ -140,7 +141,16 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       '--disable-extensions',
       '--host-resolver-rules=MAP cuiet.codebrigade.in 13.205.172.168, MAP *.codebrigade.in 13.205.172.168'
     ]
-  });
+  };
+
+  if (executablePath && fs.existsSync(executablePath)) {
+    console.log(`Using resolved Chrome binary at: ${executablePath}`);
+    launchOptions.executablePath = executablePath;
+  } else {
+    console.log('No manual executablePath specified; delegating to Puppeteer default resolution');
+  }
+
+  const browser = await puppeteer.launch(launchOptions);
 
   try {
     const page = await browser.newPage();
