@@ -1,6 +1,9 @@
-import puppeteer from 'puppeteer';
+import puppeteer from 'puppeteer-extra';
+import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 import fs from 'fs';
 import path from 'path';
+
+puppeteer.use(StealthPlugin());
 
 export async function getChromeExecutablePath() {
   if (process.env.PUPPETEER_EXECUTABLE_PATH) {
@@ -128,44 +131,26 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
   const executablePath = await getChromeExecutablePath();
+  const isHeadless = process.env.HEADLESS === 'true';
   const launchOptions = {
-    headless: 'new',
-    timeout: 30000,
+    headless: isHeadless ? 'new' : false,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
-      '--disable-blink-features=AutomationControlled',
-      '--window-size=1280,800',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-      '--disable-extensions'
+      '--window-size=1280,800'
     ]
   };
 
   if (executablePath && fs.existsSync(executablePath)) {
     console.log(`Using resolved Chrome binary at: ${executablePath}`);
     launchOptions.executablePath = executablePath;
-  } else {
-    console.log('No manual executablePath specified; delegating to Puppeteer default resolution');
   }
 
   const browser = await puppeteer.launch(launchOptions);
 
   try {
-    const page = await browser.newPage();
+    const page = (await browser.pages())[0] || (await browser.newPage());
     await page.setViewport({ width: 1280, height: 800 });
-
-    // Prevent headless browser & automation detection
-    await page.evaluateOnNewDocument(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-      window.chrome = { runtime: {} };
-      Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-      Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
-    });
-
-    await page.setUserAgent(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    );
 
     let checkLoginResponseBody = null;
     page.on('response', async (res) => {
@@ -176,69 +161,42 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       }
     });
 
+    console.log(`Navigating to Chalkpad login page...`);
     await page.goto('https://cuiet.codebrigade.in/loginManager/load', {
       waitUntil: 'domcontentloaded',
-      timeout: 20000
+      timeout: 25000
     });
 
-    // Enter university credentials
-    await page.waitForSelector('#txtUsername', { timeout: 10000 });
-    await page.type('#txtUsername', username, { delay: 20 });
-    await page.type('#txtPassword', password, { delay: 20 });
-
-    // Select session if option exists
-    try {
-      if (sessionId) {
-        await page.select('#txtSession', String(sessionId));
-      }
-    } catch (e) {}
-
-    // Wait for Turnstile to mount and solve
+    // Resolve Turnstile FIRST before typing into inputs (prevents reRenderLoginCaptcha from resetting captcha)
     console.log(`Resolving Cloudflare Turnstile verification for ${username}...`);
     let turnstileToken = null;
 
-    // Wait up to 20 seconds for Turnstile to verify and populate cf-turnstile-response
-    for (let attempt = 0; attempt < 40; attempt++) {
+    // Wait up to 15 seconds for Turnstile to verify and populate cf-turnstile-response
+    for (let attempt = 0; attempt < 30; attempt++) {
       try {
         turnstileToken = await page.evaluate(() => {
           const el = document.querySelector('[name="cf-turnstile-response"]');
           return el && el.value && el.value.length > 20 ? el.value : null;
         });
-      } catch (evalErr) {}
+      } catch (e) {}
 
       if (turnstileToken) {
         console.log(`✅ Turnstile token acquired (${turnstileToken.length} chars) on attempt ${attempt + 1}!`);
         break;
       }
 
-      // If token not yet present, find Turnstile frame and click it
-      try {
-        const frames = page.frames();
-        const turnstileFrame = frames.find(f => 
-          f.url().includes('challenges.cloudflare.com') || f.url().includes('turnstile')
-        );
-
-        if (turnstileFrame) {
-          const body = await turnstileFrame.$('body');
-          if (body) {
-            const box = await body.boundingBox();
-            if (box && typeof box.x === 'number' && typeof box.y === 'number') {
-              console.log(`[Attempt ${attempt + 1}] Clicking Turnstile iframe at (${box.x + 25}, ${box.y + 25})...`);
-              await safeClick(page, box.x + 25, box.y + 25);
-            }
-          }
-        } else {
-          // If frame not yet attached, click #loginCaptcha container
+      // If token not yet present after 3 seconds, click the container once
+      if (attempt === 6) {
+        try {
           const captchaEl = await page.$('#loginCaptcha');
           if (captchaEl) {
             const box = await captchaEl.boundingBox();
             if (box) {
-              await safeClick(page, box.x + 30, box.y + 25);
+              console.log(`Clicking Turnstile container once at (${box.x + 25}, ${box.y + 25})...`);
+              await page.mouse.click(box.x + 25, box.y + 25);
             }
           }
-        }
-      } catch (clickErr) {
-        console.log(`Click attempt error:`, clickErr.message);
+        } catch (e) {}
       }
 
       await new Promise((r) => setTimeout(r, 500));
@@ -253,8 +211,20 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       };
     }
 
+    // Now enter credentials safely
+    await page.waitForSelector('#txtUsername', { timeout: 10000 });
+    await page.type('#txtUsername', username, { delay: 20 });
+    await page.type('#txtPassword', password, { delay: 20 });
+
+    // Select session if option exists
+    try {
+      if (sessionId) {
+        await page.select('#txtSession', String(sessionId));
+      }
+    } catch (e) {}
+
     // Brief stabilization pause before form submission
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 500));
 
     // Click submit button
     const submitBtn = await page.$('input[type="image"]');
