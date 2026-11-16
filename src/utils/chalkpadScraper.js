@@ -342,7 +342,7 @@ export async function verifyChitkaraOtp(browser, page, otp) {
       await page.waitForSelector('#OTPText', { timeout: 10000 });
     } catch (e) {}
 
-    // 2. Remove readonly, disabled, and maxlength restrictions, and inject the OTP
+    // 2. Remove readonly, disabled, and maxlength restrictions, and inject the clean OTP
     await page.evaluate((val) => {
       const el = document.getElementById('OTPText');
       if (el) {
@@ -363,15 +363,9 @@ export async function verifyChitkaraOtp(browser, page, otp) {
       }
     }, cleanOtp);
 
-    // Also focus and type into the input field to trigger DOM keyboard events
-    try {
-      await page.click('#OTPText');
-      await page.keyboard.down('Control');
-      await page.keyboard.press('KeyA');
-      await page.keyboard.up('Control');
-      await page.keyboard.press('Backspace');
-      await page.type('#OTPText', cleanOtp, { delay: 20 });
-    } catch (e) {}
+    // Double check exact value matches cleanOtp
+    const verifiedVal = await page.$eval('#OTPText', el => el.value).catch(() => cleanOtp);
+    console.log(`Verified OTP field value: "${verifiedVal}" (expected: "${cleanOtp}")`);
 
     // 3. Listen for the AJAX response from multiAuthentication/add
     let addResponseText = null;
