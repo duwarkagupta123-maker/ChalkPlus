@@ -272,7 +272,9 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       console.log(`Chitkara 2FA OTP step triggered for user: ${username}`);
       
       try {
-        await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 8000 });
+        if (!page.url().includes('multiAuthentication')) {
+          await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 6000 });
+        }
       } catch (e) {}
 
       try {
@@ -326,18 +328,52 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
 
 export async function verifyChitkaraOtp(browser, page, otp) {
   try {
-    await page.waitForSelector('#OTPText', { timeout: 10000 });
-    
-    // Clear and enter OTP
-    await page.evaluate(() => {
+    const cleanOtp = String(otp || '').trim();
+    console.log(`🔑 Verifying OTP against Chitkara: ${cleanOtp}`);
+
+    // 1. Ensure page has loaded multiAuthentication
+    if (!page.url().includes('multiAuthentication')) {
+      try {
+        await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 5000 });
+      } catch (e) {}
+    }
+
+    try {
+      await page.waitForSelector('#OTPText', { timeout: 10000 });
+    } catch (e) {}
+
+    // 2. Remove readonly, disabled, and maxlength restrictions, and inject the OTP
+    await page.evaluate((val) => {
       const el = document.getElementById('OTPText');
       if (el) {
         el.removeAttribute('readonly');
-        el.value = '';
+        el.removeAttribute('disabled');
+        el.removeAttribute('maxlength');
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
       }
-    });
-    await page.type('#OTPText', String(otp).trim(), { delay: 25 });
+      // Ensure the submit row and button are visible and enabled
+      const submitRow = document.getElementById('submitButton');
+      if (submitRow) submitRow.style.display = '';
+      const closeBtn = document.getElementById('close');
+      if (closeBtn) {
+        closeBtn.removeAttribute('disabled');
+        closeBtn.style.display = '';
+      }
+    }, cleanOtp);
 
+    // Also focus and type into the input field to trigger DOM keyboard events
+    try {
+      await page.click('#OTPText');
+      await page.keyboard.down('Control');
+      await page.keyboard.press('KeyA');
+      await page.keyboard.up('Control');
+      await page.keyboard.press('Backspace');
+      await page.type('#OTPText', cleanOtp, { delay: 20 });
+    } catch (e) {}
+
+    // 3. Listen for the AJAX response from multiAuthentication/add
     let addResponseText = null;
     const responseHandler = async (res) => {
       if (res.url().includes('multiAuthentication/add')) {
@@ -348,10 +384,36 @@ export async function verifyChitkaraOtp(browser, page, otp) {
     };
     page.on('response', responseHandler);
 
-    // Click Submit button (#close)
-    await page.click('#close');
+    // 4. Click Submit button or trigger form submit
+    let submitted = false;
+    try {
+      submitted = await page.evaluate(() => {
+        const btn = document.getElementById('close');
+        if (btn) {
+          btn.click();
+          return true;
+        }
+        return false;
+      });
+    } catch (e) {}
 
-    // Wait for response or navigation to /main or /dashboardFeed
+    if (!submitted) {
+      try {
+        await page.click('#close');
+        submitted = true;
+      } catch (e) {
+        await page.evaluate(() => {
+          if (typeof $ !== 'undefined' && $('#form1').length) {
+            $('#form1').submit();
+          } else {
+            const form = document.getElementById('form1') || document.querySelector('form');
+            if (form) form.submit();
+          }
+        });
+      }
+    }
+
+    // 5. Wait up to 10 seconds for addResponseText or navigation to /main
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 500));
       const currentUrl = page.url();
@@ -365,9 +427,11 @@ export async function verifyChitkaraOtp(browser, page, otp) {
 
     page.off('response', responseHandler);
 
-    // Check addResponseText for errors
+    // 6. Check if Chitkara returned a specific error
     if (addResponseText) {
       const text = addResponseText.trim();
+      console.log(`Chitkara OTP response: ${text}`);
+
       if (text.includes('expiredOtp')) {
         return { success: false, error: 'Your OTP has expired. Please sign in again.' };
       }
@@ -379,35 +443,31 @@ export async function verifyChitkaraOtp(browser, page, otp) {
       }
       if (text.startsWith('10|')) {
         const parts = text.split('|');
-        let errorMsg = 'Invalid OTP. Please enter the correct code.';
+        let errorMsg = 'Invalid OTP. Please check the code and try again.';
         if (parts[1]) {
           const sub = parts[1].split('-');
           if (sub[1]) errorMsg = sub[1].trim();
         }
         return { success: false, error: errorMsg };
       }
+      console.log('✅ OTP accepted by Chitkara University!');
     }
 
-    // Wait for navigation if not yet navigated
+    // 7. Navigate directly to /main
+    console.log('Navigating to Chitkara main portal (/main)...');
     if (!page.url().includes('/main') && !page.url().includes('/dashboardFeed')) {
       try {
-        await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 10000 });
-      } catch (e) {}
-    }
-
-    if (!page.url().includes('/main') && !page.url().includes('/dashboardFeed')) {
-      const modalText = await page.evaluate(() => {
-        const alertEl = document.getElementById('alertContent');
-        return alertEl && alertEl.innerText ? alertEl.innerText.trim() : null;
-      }).catch(() => null);
-
-      if (modalText) {
-        return { success: false, error: modalText };
+        await page.goto('https://cuiet.codebrigade.in/main', {
+          waitUntil: 'domcontentloaded',
+          timeout: 15000
+        });
+      } catch (e) {
+        console.warn('Navigation note:', e.message);
       }
     }
 
-    // Logged in successfully!
-    console.log(`Chitkara 2FA OTP verified successfully! Currently on: ${page.url()}`);
+    // 8. Scrape all real student data
+    console.log(`Scraping authenticated student portal... Current URL: ${page.url()}`);
     const scrapedData = await scrapeChitkaraPages(page);
     await browser.close().catch(() => {});
     return {
@@ -415,8 +475,7 @@ export async function verifyChitkaraOtp(browser, page, otp) {
       ...scrapedData
     };
   } catch (err) {
-    // If fatal crash occurs during verification, safely close the browser
-    await browser.close().catch(() => {});
+    console.error('Error during verifyChitkaraOtp:', err);
     throw err;
   }
 }
