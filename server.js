@@ -398,14 +398,70 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
       const tds = tr.match(/<td[^>]*>([\s\S]*?)<\/td>/gi) || [];
       if (tds.length >= 2) {
         const cleanTds = tds.map(c => c.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/:/g, '').trim()).filter(Boolean);
-        if (cleanTds.length === 2) {
-          const k = cleanTds[0];
-          const v = cleanTds[1];
-          if (k && v && k.length > 2 && k.length < 45 && v.length < 150 && k !== v && !k.includes('obj[')) {
+        // Handle pairwise label-value cells (e.g. 2 cells, 4 cells, etc.)
+        for (let i = 0; i < cleanTds.length - 1; i += 2) {
+          const k = cleanTds[i];
+          const v = cleanTds[i + 1];
+          if (k && v && k.length > 1 && k.length < 50 && v.length < 250 && k !== v && !k.includes('obj[')) {
             extraFields[k] = v;
           }
         }
       }
+    }
+
+    // 17. Intelligent mapping from scraped extraFields to structured profile properties
+    for (const [rawK, rawV] of Object.entries(extraFields)) {
+      const k = rawK.toLowerCase().trim();
+      const v = String(rawV).trim();
+      if (!v || v === '-' || v.toLowerCase() === 'n/a' || v.toLowerCase() === 'null') continue;
+
+      if (!fullName && (k === 'name' || k === 'full name' || k === 'student name')) fullName = v;
+      if (!roll && (k.includes('roll no') || k === 'university roll number')) roll = v;
+      if (!regNo && (k.includes('reg') && k.includes('no'))) regNo = v;
+      if (!formNumber && (k.includes('form no') || k.includes('form number'))) formNumber = v;
+      if (!studentId && (k.includes('student id') || k === 'system id')) studentId = v;
+      if (!dob && (k.includes('birth') || k === 'dob')) dob = v;
+      if (!gender && (k === 'gender' || k === 'sex')) gender = v;
+      if (!bloodGroup && (k.includes('blood') || k === 'bg')) bloodGroup = v;
+      if (!nationality && k.includes('nationality')) nationality = v;
+      if (!religion && k.includes('religion')) religion = v;
+      if (!category && (k === 'category' || k === 'caste' || k.includes('reservation'))) category = v;
+      if (!domicile && (k.includes('domicile') || k.includes('home state'))) domicile = v;
+      if (!dateOfJoining && (k.includes('joining') || k.includes('admission date') || k.includes('doj'))) dateOfJoining = v;
+      if (!degree && (k === 'degree' || k === 'course')) degree = v;
+      if (!program && (k.includes('program') || k.includes('specialization') || k.includes('branch'))) program = v;
+      if (!batch && (k.includes('batch') || k.includes('session'))) batch = v;
+      if (!section && (k === 'section' || k === 'group' || k.includes('class group'))) { section = v; if (!group) group = v; }
+      if (!group && (k === 'group' || k.includes('academic group'))) group = v;
+      if (!contactNumber && (k === 'mobile' || k === 'student mobile' || k.includes('mobile no') || k === 'contact no' || k === 'phone no')) contactNumber = v;
+      if (!alternateNumber && (k.includes('alternate') || k.includes('alternate mobile'))) alternateNumber = v;
+      if (!personalEmail && (k.includes('personal email') || (k.includes('email') && !v.includes('chitkara.edu.in')))) personalEmail = v;
+      if (!email && (v.includes('@chitkara.edu.in') || k.includes('university email') || k.includes('official email'))) email = v;
+      if (!fatherName && (k.includes('father') && (k.includes('name') || (!k.includes('occ') && !k.includes('phone') && !k.includes('mob'))))) fatherName = v;
+      if (!fatherOccupation && (k.includes('father') && (k.includes('occ') || k.includes('profession')))) fatherOccupation = v;
+      if (!fatherContact && (k.includes('father') && (k.includes('phone') || k.includes('mob') || k.includes('contact')))) fatherContact = v;
+      if (!motherName && (k.includes('mother') && (k.includes('name') || (!k.includes('occ') && !k.includes('phone') && !k.includes('mob'))))) motherName = v;
+      if (!motherOccupation && (k.includes('mother') && (k.includes('occ') || k.includes('profession')))) motherOccupation = v;
+      if (!motherContact && (k.includes('mother') && (k.includes('phone') || k.includes('mob') || k.includes('contact')))) motherContact = v;
+      if (!guardianName && (k.includes('guardian') && (k.includes('name') || !k.includes('phone')))) guardianName = v;
+      if (!emergencyContact && (k.includes('emergency') || k.includes('emergency phone') || k.includes('emergency contact'))) emergencyContact = v;
+      if (!address && (k.includes('address') || k.includes('permanent address') || k.includes('correspondence address'))) address = v;
+      if (!city && k.includes('city')) city = v;
+      if (!state && (k === 'state' || k.includes('state of residence'))) state = v;
+      if (!pinCode && (k.includes('pin') || k.includes('postal') || k.includes('zip'))) pinCode = v;
+      if (!country && (k === 'country' || k.includes('nationality / country'))) country = v;
+      if (!residentialStatus && (k.includes('residential') || k.includes('day scholar') || k.includes('hosteler'))) residentialStatus = v;
+      if (!hostelBlock && (k.includes('hostel block') || k.includes('hostel name') || k === 'hostel')) hostelBlock = v;
+      if (!roomNumber && (k.includes('room no') || k.includes('room number'))) roomNumber = v;
+      if (!busRoute && (k.includes('bus route') || k.includes('route no') || k.includes('bus no') || k === 'transport route')) busRoute = v;
+      if (!busStop && (k.includes('bus stop') || k.includes('boarding point') || k.includes('pickup point') || k === 'bus stop name')) busStop = v;
+      if (!abcId && (k.includes('abc id') || k.includes('academic bank of credit'))) abcId = v;
+      if (!antiRaggingRef && (k.includes('anti-ragging') || k.includes('antiragging') || k.includes('anti ragging'))) antiRaggingRef = v;
+      if (!libraryCardNo && (k.includes('library') || k.includes('library card') || k.includes('book bank'))) libraryCardNo = v;
+      if (!mentor && (k.includes('mentor') || k.includes('proctor') || k.includes('faculty advisor'))) mentor = v;
+      if (!mentorEmail && (k.includes('mentor email') || k.includes('proctor email'))) mentorEmail = v;
+      if (!mentorPhone && (k.includes('mentor phone') || k.includes('mentor contact') || k.includes('proctor phone'))) mentorPhone = v;
+      if (!mentorCabin && (k.includes('mentor cabin') || k.includes('proctor cabin') || k.includes('cabin no'))) mentorCabin = v;
     }
   }
 

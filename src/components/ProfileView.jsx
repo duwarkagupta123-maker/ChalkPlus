@@ -76,6 +76,15 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
   const profileSections = useMemo(() => {
     const sections = [
       {
+        id: 'all',
+        label: 'Complete Record',
+        icon: BookOpen,
+        badge: 'All Data',
+        description: 'Unified overview of all authenticated records and attributes fetched from Chitkara University',
+        isAllView: true,
+        fields: []
+      },
+      {
         id: 'overview',
         label: 'Academic Standing',
         icon: GraduationCap,
@@ -85,9 +94,11 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
           p.institute && { label: 'University & Institute', value: p.institute, hint: p.campus, icon: Building },
           p.program && { label: 'Program / Specialization', value: p.degree ? `${p.degree} in ${p.program}` : p.program, icon: GraduationCap },
           p.rollNumber && { label: 'University Roll Number', value: p.rollNumber, isMono: true, icon: Award, highlight: true },
+          p.registrationNumber && p.registrationNumber !== p.rollNumber && { label: 'Registration Number', value: p.registrationNumber, isMono: true, icon: FileText },
           (p.group || p.section) && { label: 'Academic Group & Section', value: p.group ? `${p.group}${p.section && p.section !== p.group ? ` (${p.section})` : ''}` : p.section, isMono: true, icon: Users },
           (p.currentSemester || p.studyPeriod) && { label: 'Current Study Period', value: p.studyPeriod || `Semester ${p.currentSemester}`, icon: Calendar },
           p.batch && { label: 'Batch Duration', value: p.batch, hint: p.dateOfJoining ? `Joined on ${p.dateOfJoining}` : null, icon: Clock },
+          p.dateOfJoining && { label: 'Date of University Joining', value: p.dateOfJoining, icon: Calendar },
           p.formNumber && { label: 'Form Number', value: p.formNumber, isMono: true, icon: FileText },
           p.admissionNumber && { label: 'Admission Number', value: p.admissionNumber, isMono: true, icon: FileText },
           p.abcId && { label: 'Academic Bank of Credits (ABC ID)', value: p.abcId, isMono: true, icon: ShieldCheck, highlightBadge: 'DigiLocker' },
@@ -144,14 +155,16 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         description: 'Residential classification, transit routes, hostel details, and registered addresses',
         fields: [
           p.residentialStatus && { label: 'Residential Status', value: p.residentialStatus, icon: Home, statusColor: 'emerald' },
+          p.hostelResident && { label: 'Hostel Resident', value: 'Yes (Hosteler)', icon: Home, statusColor: 'emerald' },
+          p.transportSubscribed && { label: 'University Transport', value: 'Subscribed / Bus Pass Active', icon: Bus, statusColor: 'emerald' },
           p.busRoute && { label: 'University Bus Route', value: p.busRoute, icon: Bus, highlight: true },
           p.busStop && { label: 'Pickup / Drop-off Stop', value: p.busStop, icon: MapPin },
           p.hostelBlock && p.hostelBlock !== 'N/A' && { label: 'Hostel Accommodation Block', value: p.hostelBlock, icon: Building },
           p.roomNumber && p.roomNumber !== 'N/A' && { label: 'Hostel Room Number', value: p.roomNumber, icon: Home },
           p.address && { label: 'Permanent Registered Address', value: p.address, icon: MapPin },
-          (p.city || p.state || p.pinCode) && {
-            label: 'City, State & Postal PIN',
-            value: [p.city, p.state, p.pinCode].filter(Boolean).join(', '),
+          (p.city || p.state || p.pinCode || p.country) && {
+            label: 'City, State, Postal PIN & Country',
+            value: [p.city, p.state, p.pinCode, p.country].filter(Boolean).join(', '),
             icon: MapPin
           },
         ].filter(Boolean)
@@ -190,8 +203,8 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
       }
     ];
 
-    // Filter out sections that have NO fetched fields (unless they are special views like ID Card or Extended Records)
-    return sections.filter(sec => sec.isSpecialView || sec.isRawView || (sec.fields && sec.fields.length > 0));
+    // Filter out sections that have NO fetched fields (unless they are special views like ID Card, Extended Records, or All Records)
+    return sections.filter(sec => sec.isAllView || sec.isSpecialView || sec.isRawView || (sec.fields && sec.fields.length > 0));
   }, [p, student]);
 
   // Handle search filtering over truly fetched fields
@@ -208,7 +221,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         ...section,
         fields: matched
       };
-    }).filter(section => (section.fields && section.fields.length > 0) || section.isSpecialView || section.isRawView);
+    }).filter(section => (section.fields && section.fields.length > 0) || section.isAllView || section.isSpecialView || section.isRawView);
   }, [profileSections, searchQuery]);
 
   // Ensure active category is always valid among available sections
@@ -585,7 +598,102 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
       </div>
 
       {/* Main Tab Content Display */}
-      {activeCategory === 'idcard' ? (
+      {activeCategory === 'all' ? (
+        <div className="space-y-6">
+          {profileSections.filter(s => !s.isAllView && !s.isSpecialView && !s.isRawView).map((sec) => {
+            const SecIcon = sec.icon || User;
+            return (
+              <div key={sec.id} className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
+                <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center font-bold">
+                      <SecIcon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="font-extrabold text-slate-900 text-base sm:text-lg">
+                        {sec.label}
+                      </h2>
+                      {sec.description && (
+                        <p className="text-xs text-slate-500">{sec.description}</p>
+                      )}
+                    </div>
+                  </div>
+                  {sec.badge && (
+                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
+                      {sec.badge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {sec.fields.map((field, idx) => {
+                    const FieldIcon = field.icon || User;
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-3.5 rounded-2xl border transition-all ${
+                          field.highlight
+                            ? 'bg-red-50/50 border-red-200'
+                            : 'bg-slate-50/60 border-slate-200/60 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 mb-1">
+                          <FieldIcon className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            {field.label}
+                          </span>
+                        </div>
+                        <p className={`text-sm font-bold text-slate-900 break-words ${field.isMono ? 'font-mono' : ''}`}>
+                          {field.value}
+                        </p>
+                        {field.hint && (
+                          <span className="text-[11px] font-medium text-slate-500 block mt-0.5">
+                            {field.hint}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Render extra raw fields at bottom of All Records view if present */}
+          {Object.keys(p.extraFields || {}).length > 0 && (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="w-5 h-5 text-amber-500" />
+                  <div>
+                    <h3 className="font-extrabold text-slate-900 text-base">
+                      Additional Scraped University Records
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Direct table attributes extracted from your portal session
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                  {Object.keys(p.extraFields).length} Fields
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {Object.entries(p.extraFields).map(([k, v], idx) => (
+                  <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
+                      {k}
+                    </span>
+                    <p className="text-xs font-semibold text-slate-900 break-words">
+                      {String(v)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : activeCategory === 'idcard' ? (
         /* Virtual Student ID Card View - strictly using fetched values */
         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-10 shadow-sm">
           <div className="max-w-xl mx-auto space-y-6">
@@ -863,6 +971,40 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                 </div>
               )}
             </div>
+
+            {/* If extraFields exist, display them in an Additional Scraped Records card on Academic Standing tab */}
+            {activeCategory === 'overview' && Object.keys(p.extraFields || {}).length > 0 && (
+              <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="w-5 h-5 text-amber-500" />
+                    <div>
+                      <h3 className="font-extrabold text-slate-900 text-base">
+                        Additional Scraped University Records
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Direct table attributes extracted from your portal session
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                    {Object.keys(p.extraFields).length} Fields
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {Object.entries(p.extraFields).map(([k, v], idx) => (
+                    <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
+                        {k}
+                      </span>
+                      <p className="text-xs font-semibold text-slate-900 break-words">
+                        {String(v)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Column: Faculty Proctor & Quick Links */}

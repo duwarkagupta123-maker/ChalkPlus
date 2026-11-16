@@ -137,7 +137,12 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
-      '--window-size=1280,800'
+      '--window-position=-2400,-2400',
+      '--window-size=1280,800',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-notifications',
+      '--mute-audio'
     ]
   };
 
