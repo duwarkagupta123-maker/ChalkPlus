@@ -242,6 +242,7 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
   let city = dirEntry.city || '';
   let state = dirEntry.state || '';
   let pinCode = dirEntry.pinCode || '';
+  let country = dirEntry.country || '';
   let residentialStatus = dirEntry.residentialStatus || '';
   let hostelResident = dirEntry.hostelResident || false;
   let hostelBlock = dirEntry.hostelBlock || '';
