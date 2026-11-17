@@ -12,23 +12,61 @@ export async function getChromeExecutablePath() {
     }
   }
 
+  // 1. Top priority: Puppeteer's isolated bundled browser (Google Chrome for Testing)
+  // This ensures zero interference with the user's personal desktop Chrome application.
+  try {
+    const defaultPath = await puppeteer.executablePath();
+    if (defaultPath && fs.existsSync(defaultPath)) {
+      return defaultPath;
+    }
+  } catch (e) {}
+
+  // 2. Scan project / user puppeteer cache directories
+  const cacheDirs = [
+    path.join(process.cwd(), '.cache', 'puppeteer'),
+    path.join(process.env.HOME || '', '.cache', 'puppeteer'),
+    '/tmp/puppeteer_cache'
+  ];
+  for (const cacheDir of cacheDirs) {
+    if (fs.existsSync(cacheDir)) {
+      const findBinary = (dir) => {
+        try {
+          const files = fs.readdirSync(dir);
+          for (const f of files) {
+            const full = path.join(dir, f);
+            const stat = fs.statSync(full);
+            if (stat.isDirectory()) {
+              const res = findBinary(full);
+              if (res) return res;
+            } else if (f === 'chrome' || f === 'google-chrome' || f === 'Google Chrome for Testing') {
+              return full;
+            }
+          }
+        } catch (e) {}
+        return null;
+      };
+      const found = findBinary(cacheDir);
+      if (found) return found;
+    }
+  }
+
   const platform = process.platform;
 
-  // 1. On macOS, prefer official Google Chrome app (avoids automation flags)
-  if (platform === 'darwin') {
-    const macCandidates = [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Chromium.app/Contents/MacOS/Chromium',
-      '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+  // 3. On Linux (Cloud servers like Render / Railway)
+  if (platform === 'linux') {
+    const linuxCandidates = [
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/chromium',
+      '/snap/bin/chromium'
     ];
-    for (const p of macCandidates) {
+    for (const p of linuxCandidates) {
       if (fs.existsSync(p)) return p;
     }
   }
 
-  // 2. On Windows, check standard installation directories
+  // 4. On Windows, check standard installation directories
   if (platform === 'win32') {
     const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
     const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
@@ -45,64 +83,6 @@ export async function getChromeExecutablePath() {
     }
   }
 
-  // 3. On Linux, check standard system binaries
-  const linuxCandidates = [
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium',
-    '/snap/bin/chromium'
-  ];
-  for (const p of linuxCandidates) {
-    if (fs.existsSync(p)) return p;
-  }
-
-  // 4. Try Puppeteer's bundled/downloaded browser binary (installed via postinstall)
-  try {
-    const defaultPath = await puppeteer.executablePath();
-    if (defaultPath && fs.existsSync(defaultPath)) {
-      return defaultPath;
-    }
-  } catch (e) {}
-
-  // 5. Scan cloud container cache directories on Linux (Render, Railway, local project cache, etc.)
-  const cacheDirs = [
-    path.join(process.cwd(), '.cache', 'puppeteer'),
-    path.resolve('.cache/puppeteer'),
-    '/opt/render/.cache/puppeteer',
-    path.join(process.env.HOME || '', '.cache', 'puppeteer')
-  ];
-
-  for (const dir of cacheDirs) {
-    if (fs.existsSync(dir)) {
-      try {
-        const findBinary = (d, depth = 0) => {
-          if (depth > 6) return null;
-          const files = fs.readdirSync(d);
-          for (const f of files) {
-            const full = path.join(d, f);
-            const stat = fs.statSync(full);
-            if (stat.isDirectory()) {
-              const res = findBinary(full, depth + 1);
-              if (res) return res;
-            } else if ((f === 'chrome' || f === 'chromium') && (stat.mode & 0o111)) {
-              return full;
-            }
-          }
-          return null;
-        };
-        const found = findBinary(dir);
-        if (found) return found;
-      } catch (e) {}
-    }
-  }
-
-  // Fallback defaults if physically present on disk
-  if (platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')) {
-    return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  } else if (platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')) {
-    return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-  }
   return null;
 }
 
@@ -176,8 +156,8 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
     console.log(`Resolving Cloudflare Turnstile verification for ${username}...`);
     let turnstileToken = null;
 
-    // Wait up to 15 seconds for Turnstile to verify and populate cf-turnstile-response
-    for (let attempt = 0; attempt < 30; attempt++) {
+    // Wait up to 30 seconds for Turnstile to verify and populate cf-turnstile-response
+    for (let attempt = 0; attempt < 60; attempt++) {
       try {
         turnstileToken = await page.evaluate(() => {
           const el = document.querySelector('[name="cf-turnstile-response"]');
@@ -190,14 +170,14 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
         break;
       }
 
-      // If token not yet present after 3 seconds, click the container once
-      if (attempt === 6) {
+      // Proactively trigger Turnstile container click if token not yet present
+      if (attempt === 3 || attempt === 8 || attempt === 16) {
         try {
           const captchaEl = await page.$('#loginCaptcha');
           if (captchaEl) {
             const box = await captchaEl.boundingBox();
             if (box) {
-              console.log(`Clicking Turnstile container once at (${box.x + 25}, ${box.y + 25})...`);
+              console.log(`Clicking Turnstile container at (${box.x + 25}, ${box.y + 25})...`);
               await page.mouse.click(box.x + 25, box.y + 25);
             }
           }
