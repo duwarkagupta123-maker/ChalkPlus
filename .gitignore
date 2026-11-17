@@ -48,3 +48,5 @@ Thumbs.db
 .cache/
 temp/
 tmp/
+server_data/
+*.student_data.json

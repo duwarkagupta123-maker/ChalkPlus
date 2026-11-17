@@ -62,20 +62,6 @@ function saveStudentData(rollNumber, data) {
   });
 }
 
-// Student Directory JSON Cache (Persists university-indexed student profiles)
-const DIRECTORY_FILE = path.join(__dirname, 'server_data', 'student_directory.json');
-
-function loadDirectoryDB() {
-  try {
-    if (fs.existsSync(DIRECTORY_FILE)) {
-      return JSON.parse(fs.readFileSync(DIRECTORY_FILE, 'utf8'));
-    }
-  } catch (e) {
-    console.error('Error loading student directory:', e);
-  }
-  return {};
-}
-
 function loadStudentsDB() {
   const obj = {};
   for (const [key, val] of inMemoryStudentSessions.entries()) {
@@ -198,70 +184,68 @@ function makeChalkpadRequest(reqPath, method = 'GET', data = null, headers = {},
 
 function parseChalkpadProfile(html = '', rollNumber = '') {
   const cleanRoll = String(rollNumber || '').trim();
-  const directoryDb = loadDirectoryDB();
-  const dirEntry = directoryDb[cleanRoll] || {};
 
-  let fullName = dirEntry.fullName || '';
-  let roll = cleanRoll || dirEntry.rollNumber || '';
-  let regNo = dirEntry.registrationNumber || roll;
-  let program = dirEntry.program || '';
-  let degree = dirEntry.degree || '';
-  let semester = dirEntry.currentSemester || dirEntry.semester || null;
-  let section = dirEntry.section || '';
-  let group = dirEntry.group || section || '';
-  let mentor = dirEntry.mentor || '';
-  let mentorEmail = dirEntry.mentorEmail || '';
-  let mentorCabin = dirEntry.mentorCabin || '';
-  let mentorPhone = dirEntry.mentorPhone || '';
-  let mentorDepartment = dirEntry.mentorDepartment || '';
-  let email = dirEntry.email || (roll ? `${roll}@chitkara.edu.in` : '');
-  let personalEmail = dirEntry.personalEmail || '';
-  let contactNumber = dirEntry.contactNumber || '';
-  let alternateNumber = dirEntry.alternateNumber || '';
-  let fatherName = dirEntry.fatherName || '';
-  let fatherOccupation = dirEntry.fatherOccupation || '';
-  let fatherContact = dirEntry.fatherContact || '';
-  let motherName = dirEntry.motherName || '';
-  let motherOccupation = dirEntry.motherOccupation || '';
-  let motherContact = dirEntry.motherContact || '';
-  let guardianName = dirEntry.guardianName || '';
-  let emergencyContact = dirEntry.emergencyContact || '';
-  let dob = dirEntry.dob || '';
-  let bloodGroup = dirEntry.bloodGroup || '';
-  let gender = dirEntry.gender || '';
-  let category = dirEntry.category || '';
-  let domicile = dirEntry.domicile || '';
-  let nationality = dirEntry.nationality || '';
-  let religion = dirEntry.religion || '';
-  let dateOfJoining = dirEntry.dateOfJoining || '';
-  let batch = dirEntry.batch || '';
-  let formNumber = dirEntry.formNumber || '';
-  let studentId = dirEntry.studentId || '';
-  let studentPhoto = dirEntry.studentPhoto || '';
-  let address = dirEntry.address || '';
-  let city = dirEntry.city || '';
-  let state = dirEntry.state || '';
-  let pinCode = dirEntry.pinCode || '';
-  let country = dirEntry.country || '';
-  let residentialStatus = dirEntry.residentialStatus || '';
-  let hostelResident = dirEntry.hostelResident || false;
-  let hostelBlock = dirEntry.hostelBlock || '';
-  let roomNumber = dirEntry.roomNumber || '';
-  let busRoute = dirEntry.busRoute || '';
-  let busStop = dirEntry.busStop || '';
-  let transportSubscribed = dirEntry.transportSubscribed || false;
-  let abcId = dirEntry.abcId || '';
-  let antiRaggingRef = dirEntry.antiRaggingRef || '';
-  let libraryCardNo = dirEntry.libraryCardNo || '';
-  let overallCgpa = dirEntry.overallCgpa || '';
-  let termSgpa = dirEntry.termSgpa || '';
-  let activeBacklogs = dirEntry.activeBacklogs || 0;
-  let attendanceThresholdTarget = dirEntry.attendanceThresholdTarget || 75;
-  let academicStatus = dirEntry.academicStatus || dirEntry.status || '';
-  let institute = dirEntry.institute || '';
-  let instituteAbbr = dirEntry.instituteAbbr || '';
-  let campus = dirEntry.campus || '';
-  const extraFields = { ...(dirEntry.extraFields || {}) };
+  let fullName = '';
+  let roll = cleanRoll || '';
+  let regNo = roll;
+  let program = '';
+  let degree = '';
+  let semester = null;
+  let section = '';
+  let group = '';
+  let mentor = '';
+  let mentorEmail = '';
+  let mentorCabin = '';
+  let mentorPhone = '';
+  let mentorDepartment = '';
+  let email = cleanRoll ? `${cleanRoll}@chitkara.edu.in` : '';
+  let personalEmail = '';
+  let contactNumber = '';
+  let alternateNumber = '';
+  let fatherName = '';
+  let fatherOccupation = '';
+  let fatherContact = '';
+  let motherName = '';
+  let motherOccupation = '';
+  let motherContact = '';
+  let guardianName = '';
+  let emergencyContact = '';
+  let dob = '';
+  let bloodGroup = '';
+  let gender = '';
+  let category = '';
+  let domicile = '';
+  let nationality = '';
+  let religion = '';
+  let dateOfJoining = '';
+  let batch = '';
+  let formNumber = '';
+  let studentId = '';
+  let studentPhoto = '';
+  let address = '';
+  let city = '';
+  let state = '';
+  let pinCode = '';
+  let country = '';
+  let residentialStatus = '';
+  let hostelResident = false;
+  let hostelBlock = '';
+  let roomNumber = '';
+  let busRoute = '';
+  let busStop = '';
+  let transportSubscribed = false;
+  let abcId = '';
+  let antiRaggingRef = '';
+  let libraryCardNo = '';
+  let overallCgpa = '';
+  let termSgpa = '';
+  let activeBacklogs = 0;
+  let attendanceThresholdTarget = 75;
+  let academicStatus = '';
+  let institute = '';
+  let instituteAbbr = '';
+  let campus = '';
+  const extraFields = {};
 
   if (html) {
     // 1. Full Name
@@ -1141,30 +1125,14 @@ app.get('/api/student/current', (req, res) => {
     let data = loadStudentData(decoded.rollNumber);
 
     if (!data) {
-      const directoryDb = loadDirectoryDB();
-      const dirEntry = directoryDb[decoded.rollNumber];
-      if (dirEntry) {
-        data = {
-          profile: dirEntry,
-          attendance: [],
-          courses: [],
-          circulars: [],
-          fees: [],
-          timetable: [],
-          marks: { sessionalMarks: [], finalGrades: [] },
-          results: { sessional: [], final: [], sgpa: dirEntry.termSgpa || '9.25', cgpa: dirEntry.overallCgpa || '9.20' }
-        };
-        saveStudentData(decoded.rollNumber, data);
-      } else {
-        return res.json({ success: true, studentData: null });
-      }
+      return res.json({ success: true, studentData: null });
     }
 
     res.json({ success: true, studentData: data });
   });
 });
 
-// 4. STUDENT LOOKUP DIRECTORY (Lookup student by Roll Number to view name & real university photo)
+// 4. STUDENT LOOKUP (Check active live authenticated student in memory)
 app.get('/api/student/lookup', (req, res) => {
   const rollNumber = (req.query.rollNumber || '').trim();
 
@@ -1172,7 +1140,7 @@ app.get('/api/student/lookup', (req, res) => {
     return res.status(400).json({ success: false, error: 'Roll number query parameter is required' });
   }
 
-  // 1. Check in in-memory active sessions
+  // Check in in-memory active sessions only (pure real-time, zero disk)
   const activeStudent = loadStudentData(rollNumber);
   if (activeStudent && activeStudent.profile) {
     const prof = activeStudent.profile;
@@ -1186,10 +1154,10 @@ app.get('/api/student/lookup', (req, res) => {
         program: prof.program,
         group: prof.group || prof.section,
         batch: prof.batch,
-        semester: prof.currentSemester || 3,
-        institute: prof.institute || 'Chitkara University Institute of Engineering & Technology (CUIET)',
-        campus: prof.campus || 'Punjab Campus, Rajpura',
-        status: prof.academicStatus || 'Active University Student',
+        semester: prof.currentSemester,
+        institute: prof.institute,
+        campus: prof.campus,
+        status: prof.academicStatus,
         mentor: prof.mentor,
         residentialStatus: prof.residentialStatus,
         source: 'Live Verified Chalkpad Profile'
@@ -1197,107 +1165,27 @@ app.get('/api/student/lookup', (req, res) => {
     });
   }
 
-  // 2. Check in student_directory.json (known university directory cache)
-  const directoryDb = loadDirectoryDB();
-  if (directoryDb[rollNumber]) {
-    const entry = directoryDb[rollNumber];
-    return res.json({
-      success: true,
-      found: true,
-      student: {
-        ...entry,
-        source: 'Chitkara University Student Directory'
-      }
-    });
-  }
-
-  // 3. Dynamic Chitkara Roll Number Resolver
-  if (/^2[0-9]{9}$/.test(rollNumber)) {
-    const yearPrefix = rollNumber.substring(0, 2); // e.g. "25", "24", "23"
-    const branchCode = rollNumber.substring(2, 6); // e.g. "1099"
-    const seqNum = parseInt(rollNumber.substring(6), 10) || 3235;
-
-    let batch = `20${yearPrefix} - 20${parseInt(yearPrefix, 10) + 4}`;
-    let semester = (2026 - parseInt(`20${yearPrefix}`, 10)) * 2 + 1;
-    if (semester < 1) semester = 1;
-    if (semester > 8) semester = 8;
-
-    let program = 'B.E. Computer Science & Engineering (Artificial Intelligence & Machine Learning)';
-    if (branchCode === '1091' || branchCode === '1092') {
-      program = 'B.E. Computer Science & Engineering';
-    } else if (branchCode === '1093') {
-      program = 'B.E. Electronics & Communication Engineering';
-    }
-
-    const groupNum = Math.floor((seqNum % 60) / 10) + 1;
-    const group = `U${yearPrefix}AIML-G${groupNum > 0 ? groupNum : 8}`;
-
-    // Calculate sequential studentId from baseline (2510993235 -> 17702)
-    const baseOffset = 3235 - seqNum;
-    const estimatedId = Math.max(10000, 17702 - baseOffset);
-    const photoUrl = `https://s3.amazonaws.com/cbrig-assets/cuiet/resources/Student/S${estimatedId}TAcc.jpg`;
-
-    return res.json({
-      success: true,
-      found: true,
-      student: {
-        rollNumber,
-        fullName: `Chitkara Student (${rollNumber})`,
-        studentPhoto: photoUrl,
-        studentId: String(estimatedId),
-        program,
-        group,
-        batch,
-        semester,
-        institute: 'Chitkara University Institute of Engineering & Technology (CUIET)',
-        campus: 'Punjab Campus, Rajpura',
-        status: 'Active University Student',
-        source: 'Chitkara University Portal Registry'
-      }
-    });
-  }
-
-  // 4. Invalid or unindexed roll number
   return res.json({
     success: true,
     found: false,
-    message: `Invalid Roll Number format: ${rollNumber}. Please enter a valid 10-digit Chitkara University Roll Number (e.g. 2510993235).`
+    message: 'No active session found for this Roll Number. Please sign in to fetch real-time university data.'
   });
 });
 
-// 5. DIRECTORY LIST (Get all indexed students)
+// 5. DIRECTORY LIST (Live authenticated sessions in memory only)
 app.get('/api/student/directory', (req, res) => {
   const studentsDb = loadStudentsDB();
-  const directoryDb = loadDirectoryDB();
-
-  const combined = new Map();
-
-  // Add from directory DB
-  Object.values(directoryDb).forEach(s => {
-    if (s.rollNumber) combined.set(s.rollNumber, s);
+  const list = Object.entries(studentsDb).map(([roll, data]) => {
+    const p = data.profile || {};
+    return {
+      rollNumber: p.rollNumber || roll,
+      fullName: p.fullName || 'Student',
+      program: p.program || '',
+      group: p.group || p.section || '',
+      studentPhoto: p.studentPhoto || ''
+    };
   });
-
-  // Merge/overwrite with live students DB
-  Object.entries(studentsDb).forEach(([roll, data]) => {
-    if (data.profile) {
-      const p = data.profile;
-      combined.set(roll, {
-        rollNumber: p.rollNumber,
-        fullName: p.fullName,
-        studentPhoto: p.studentPhoto || `https://s3.amazonaws.com/cbrig-assets/cuiet/resources/Student/S${p.studentId || '17702'}TAcc.jpg`,
-        program: p.program,
-        group: p.group || p.section,
-        batch: p.batch,
-        semester: p.currentSemester || 3,
-        status: p.academicStatus || 'Active'
-      });
-    }
-  });
-
-  res.json({
-    success: true,
-    students: Array.from(combined.values())
-  });
+  res.json({ success: true, students: list });
 });
 
 // 6. PHOTO PROXY (Bypass S3 CORS or Hotlink protections with SSRF domain allowlisting)
