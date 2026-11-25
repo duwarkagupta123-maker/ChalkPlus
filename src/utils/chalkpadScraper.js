@@ -119,7 +119,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
-      '--window-position=-2400,-2400',
+      ...(process.platform === 'linux' ? ['--window-position=0,0'] : ['--window-position=-2400,-2400']),
       '--window-size=1280,800',
       '--no-first-run',
       '--no-default-browser-check',
@@ -127,6 +127,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       '--mute-audio'
     ]
   };
+  console.log(`Launching Chrome (headless=${launchOptions.headless}, DISPLAY=${process.env.DISPLAY || 'none'})`);
 
   if (executablePath && fs.existsSync(executablePath)) {
     console.log(`Using resolved Chrome binary at: ${executablePath}`);
