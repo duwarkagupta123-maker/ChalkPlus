@@ -1,8 +1,14 @@
 {
   "short_name": "ChalkPlus",
-  "name": "ChalkPlus - Chitkara University Academic Portal",
+  "name": "ChalkPlus - Chitkara Academic Portal",
   "description": "Student Academic, Attendance & Results Intelligence Portal for Chitkara University",
   "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
     {
       "src": "https://cuiet.codebrigade.in/faviconCB.ico",
       "sizes": "64x64 32x32 24x24 16x16",
@@ -10,10 +16,9 @@
     }
   ],
   "start_url": "/",
-  "background_color": "#ffffff",
+  "background_color": "#0f172a",
   "theme_color": "#b91c1c",
   "display": "standalone",
   "orientation": "portrait-primary",
   "scope": "/"
 }
-
