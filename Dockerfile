@@ -38,14 +38,16 @@ WORKDIR /app
 # Skip redundant Puppeteer Chromium download since system google-chrome-stable is installed
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable
-ENV NODE_ENV=production
 ENV PORT=5001
 
 COPY package*.json ./
-RUN npm ci
+# Install all dependencies (including devDependencies like vite for building)
+RUN npm ci --include=dev
 
 COPY . .
 RUN npm run build
+
+ENV NODE_ENV=production
 
 EXPOSE 5001
 
