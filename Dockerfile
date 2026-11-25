@@ -42,7 +42,7 @@ ENV PORT=5001
 
 COPY package*.json ./
 # Install all dependencies (including devDependencies like vite for building)
-RUN npm ci --include=dev
+RUN NODE_ENV=development npm ci --include=dev
 
 COPY . .
 RUN npm run build
