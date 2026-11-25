@@ -67,7 +67,9 @@ export default function LoginPage() {
   const [sessionId, setSessionId] = useState(() => getCurrMonthSession(INITIAL_CHALKPAD_SESSIONS));
   const [sessions, setSessions] = useState(INITIAL_CHALKPAD_SESSIONS);
 
-  // 2FA OTP states
+  // Interactive Security Check & 2FA OTP states
+  const [requiresCaptcha, setRequiresCaptcha] = useState(false);
+  const [captchaImage, setCaptchaImage] = useState(null);
   const [requiresOtp, setRequiresOtp] = useState(false);
   const [authSessionId, setAuthSessionId] = useState(null);
   const [otp, setOtp] = useState('');
@@ -115,8 +117,13 @@ export default function LoginPage() {
       });
 
       if (data.success) {
-        if (data.requiresOtp) {
+        if (data.requiresCaptcha) {
+          setRequiresCaptcha(true);
+          setCaptchaImage(data.captchaImage);
+          setAuthSessionId(data.authSessionId);
+        } else if (data.requiresOtp) {
           // Chitkara university 2FA triggered
+          setRequiresCaptcha(false);
           setRequiresOtp(true);
           setAuthSessionId(data.authSessionId);
           setOtpMessage(data.message || 'An OTP has been sent to your registered university mobile/email.');
@@ -137,6 +144,93 @@ export default function LoginPage() {
       }
     } catch (err) {
       setError('Portal connection error: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 1b: Forward human user click on the security check widget
+  const handleCaptchaImageClick = async (e) => {
+    if (loading || !authSessionId) return;
+    const img = e.currentTarget;
+    const rect = img.getBoundingClientRect();
+    const scaleX = img.naturalWidth / rect.width;
+    const scaleY = img.naturalHeight / rect.height;
+    const clickX = Math.round((e.clientX - rect.left) * scaleX);
+    const clickY = Math.round((e.clientY - rect.top) * scaleY);
+
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await apiFetch('/api/chalkpad/captcha-click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authSessionId, clickX, clickY })
+      });
+
+      if (data.success) {
+        if (data.requiresCaptcha) {
+          setCaptchaImage(data.captchaImage);
+        } else if (data.requiresOtp) {
+          setRequiresCaptcha(false);
+          setRequiresOtp(true);
+          setOtpMessage(data.message || 'An OTP has been sent to your registered university mobile/email.');
+          setResendCooldown(30);
+          setOtp('');
+        } else if (data.studentData) {
+          if (data.token) {
+            setToken(data.token);
+            sessionStorage.setItem('cuiet_session_token', data.token);
+          }
+          setStudentData(data.studentData);
+          sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
+          navigate('/');
+        }
+      } else {
+        setError(data.error || 'Verification failed. Please try again.');
+        setRequiresCaptcha(false);
+      }
+    } catch (err) {
+      setError('Security check error: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefreshCaptcha = async () => {
+    if (loading || !authSessionId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await apiFetch('/api/chalkpad/captcha-refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authSessionId })
+      });
+      if (data.success) {
+        if (data.requiresCaptcha) {
+          setCaptchaImage(data.captchaImage);
+        } else if (data.requiresOtp) {
+          setRequiresCaptcha(false);
+          setRequiresOtp(true);
+          setOtpMessage(data.message || 'An OTP has been sent to your registered university mobile/email.');
+          setResendCooldown(30);
+          setOtp('');
+        } else if (data.studentData) {
+          if (data.token) {
+            setToken(data.token);
+            sessionStorage.setItem('cuiet_session_token', data.token);
+          }
+          setStudentData(data.studentData);
+          sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
+          navigate('/');
+        }
+      } else {
+        setError(data.error || 'Session expired. Please sign in again.');
+        setRequiresCaptcha(false);
+      }
+    } catch (err) {
+      setError('Refresh error: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -197,6 +291,8 @@ export default function LoginPage() {
   };
 
   const handleBackToLogin = () => {
+    setRequiresCaptcha(false);
+    setCaptchaImage(null);
     setRequiresOtp(false);
     setAuthSessionId(null);
     setOtp('');
@@ -251,16 +347,18 @@ export default function LoginPage() {
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
             <div>
               <h2 className="text-lg font-black text-slate-900">
-                {requiresOtp ? '2FA Verification' : 'Student Sign In'}
+                {requiresOtp ? '2FA Verification' : requiresCaptcha ? 'Security Check' : 'Student Sign In'}
               </h2>
               <p className="text-xs text-slate-500">
                 {requiresOtp
                   ? 'Enter the security code sent by Chitkara'
+                  : requiresCaptcha
+                  ? 'Click the verification box below to continue'
                   : 'Enter your university roll number and password'}
               </p>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-red-100 text-red-700">
-              {requiresOtp ? 'Step 2 of 2' : 'Live Gateway'}
+              {requiresOtp ? 'Step 2 of 2' : requiresCaptcha ? 'Human Check' : 'Live Gateway'}
             </span>
           </div>
 
@@ -275,8 +373,58 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* VIEW 1: 2FA OTP SCREEN */}
-          {requiresOtp ? (
+          {/* VIEW 0: INTERACTIVE HUMAN SECURITY CHECK */}
+          {requiresCaptcha ? (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium leading-relaxed flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-amber-950">Complete Chitkara Security Check</p>
+                  <p className="mt-0.5">Tap or click directly on the verification checkbox below to proceed to OTP verification.</p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 flex flex-col items-center justify-center relative overflow-hidden">
+                {captchaImage && (
+                  <img
+                    src={captchaImage}
+                    alt="Chitkara Security Verification"
+                    onClick={handleCaptchaImageClick}
+                    className={`max-w-full rounded-xl border border-slate-200 shadow-sm cursor-pointer select-none ${loading ? 'opacity-60 pointer-events-none' : 'hover:ring-2 hover:ring-red-500'}`}
+                  />
+                )}
+                {loading && (
+                  <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] flex items-center justify-center">
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 text-white text-xs font-bold shadow">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Verifying...</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={handleRefreshCaptcha}
+                  disabled={loading}
+                  className="text-xs font-bold text-slate-600 hover:text-slate-900 disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Refresh Check</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleBackToLogin}
+                  className="text-xs font-bold text-red-600 hover:text-red-800 flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Back to Login</span>
+                </button>
+              </div>
+            </div>
+          ) : requiresOtp ? (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium leading-relaxed flex items-start gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />

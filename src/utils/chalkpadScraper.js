@@ -109,6 +109,152 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
   } catch (err) {}
 }
 
+async function captureCaptchaWidget(page) {
+  let box = null;
+  try {
+    const captchaEl = await page.$('#loginCaptcha');
+    if (captchaEl) {
+      const rawBox = await captchaEl.boundingBox();
+      if (rawBox && rawBox.width > 0 && rawBox.height > 0) {
+        box = {
+          x: Math.max(0, Math.floor(rawBox.x - 10)),
+          y: Math.max(0, Math.floor(rawBox.y - 10)),
+          width: Math.min(1280, Math.ceil(rawBox.width + 20)),
+          height: Math.min(800, Math.ceil(rawBox.height + 20))
+        };
+      }
+    }
+  } catch (e) {}
+
+  if (!box) {
+    box = { x: 0, y: 0, width: 1280, height: 800 };
+  }
+
+  const base64 = await page.screenshot({
+    encoding: 'base64',
+    clip: box
+  });
+
+  return {
+    captchaImage: `data:image/png;base64,${base64}`,
+    captchaBox: box
+  };
+}
+
+async function submitCredentialsAndScrape(browser, page, username, password, sessionId, getCheckLoginBody) {
+  // Now enter credentials safely
+  await page.waitForSelector('#txtUsername', { timeout: 10000 });
+  await page.type('#txtUsername', username, { delay: 20 });
+  await page.type('#txtPassword', password, { delay: 20 });
+
+  // Select session if option exists
+  try {
+    if (sessionId) {
+      await page.select('#txtSession', String(sessionId));
+    }
+  } catch (e) {}
+
+  // Brief stabilization pause before form submission
+  await new Promise((r) => setTimeout(r, 500));
+
+  // Click submit button
+  const submitBtn = await page.$('input[type="image"]');
+  if (submitBtn) {
+    await submitBtn.click();
+  } else {
+    await page.keyboard.press('Enter');
+  }
+
+  // Wait for response or navigation
+  let isOtpStep = false;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 400));
+    const currentUrl = page.url();
+    const checkLoginResponseBody = getCheckLoginBody();
+
+    if (currentUrl.includes('multiAuthentication') || (checkLoginResponseBody && checkLoginResponseBody.includes('otpBit'))) {
+      isOtpStep = true;
+      break;
+    }
+
+    if (currentUrl.includes('/main') || currentUrl.includes('/dashboardFeed')) {
+      break;
+    }
+
+    if (checkLoginResponseBody && checkLoginResponseBody.trim().startsWith('0|')) {
+      break;
+    }
+  }
+
+  // If checkLogin returned an error string
+  const checkLoginResponseBody = getCheckLoginBody();
+  if (checkLoginResponseBody) {
+    const trimmed = checkLoginResponseBody.trim();
+    if (trimmed.startsWith('0|')) {
+      await browser.close();
+      const parsedError = parseChalkpadErrorMessage(trimmed);
+      return {
+        success: false,
+        error: parsedError
+      };
+    }
+  }
+
+  // CASE 1: University requires 2FA OTP verification!
+  if (isOtpStep || page.url().includes('multiAuthentication')) {
+    console.log(`Chitkara 2FA OTP step triggered for user: ${username}`);
+    
+    try {
+      if (!page.url().includes('multiAuthentication')) {
+        await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 6000 });
+      }
+    } catch (e) {}
+
+    try {
+      await page.waitForSelector('#OTPText', { timeout: 10000 });
+    } catch (e) {}
+
+    // Keep browser and page open for OTP step
+    return {
+      success: true,
+      requiresOtp: true,
+      browser,
+      page,
+      message: 'A one-time verification password (OTP) has been sent to your registered university mobile/email.'
+    };
+  }
+
+  // CASE 2: Still on login page without OTP and without main -> Error notice check
+  if (page.url().includes('loginManager')) {
+    let errorNotice = null;
+    try {
+      errorNotice = await page.evaluate(() => {
+        const noticeCell = document.getElementById('loginNoticeCell');
+        if (noticeCell && noticeCell.innerText) {
+          const t = noticeCell.innerText.trim();
+          if (t && t !== '[x]') return t;
+        }
+        return null;
+      });
+    } catch (e) {}
+
+    await browser.close();
+    return {
+      success: false,
+      error: errorNotice ? errorNotice.replace(/\[x\]/g, '').trim() : 'Invalid University Roll Number or Password. Please check your credentials.'
+    };
+  }
+
+  // CASE 3: Direct login without OTP (already on /main or /dashboardFeed)
+  const scrapedData = await scrapeChitkaraPages(page);
+  await browser.close();
+  return {
+    success: true,
+    requiresOtp: false,
+    ...scrapedData
+  };
+}
+
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
   const executablePath = await getChromeExecutablePath();
   const isHeadless = process.env.HEADLESS === 'true' || (process.platform === 'linux' && !process.env.DISPLAY);
@@ -165,12 +311,11 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       timeout: 25000
     });
 
-    // Resolve Turnstile FIRST before typing into inputs (prevents reRenderLoginCaptcha from resetting captcha)
-    console.log(`Resolving Cloudflare Turnstile verification for ${username}...`);
+    // Wait briefly to see if Turnstile verifies passively without interaction
+    console.log(`Checking Cloudflare Turnstile status for ${username}...`);
     let turnstileToken = null;
 
-    // Wait up to 30 seconds for Turnstile to verify and populate cf-turnstile-response
-    for (let attempt = 0; attempt < 60; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       try {
         turnstileToken = await page.evaluate(() => {
           const el = document.querySelector('[name="cf-turnstile-response"]');
@@ -179,148 +324,109 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       } catch (e) {}
 
       if (turnstileToken) {
-        console.log(`✅ Turnstile token acquired (${turnstileToken.length} chars) on attempt ${attempt + 1}!`);
+        console.log(`✅ Turnstile token acquired passively on attempt ${attempt + 1}!`);
         break;
-      }
-
-      // Proactively trigger Turnstile container click if token not yet present
-      if (attempt === 3 || attempt === 8 || attempt === 16) {
-        try {
-          const captchaEl = await page.$('#loginCaptcha');
-          if (captchaEl) {
-            const box = await captchaEl.boundingBox();
-            if (box) {
-              console.log(`Clicking Turnstile container at (${box.x + 25}, ${box.y + 25})...`);
-              await page.mouse.click(box.x + 25, box.y + 25);
-            }
-          }
-        } catch (e) {}
       }
 
       await new Promise((r) => setTimeout(r, 500));
     }
 
     if (!turnstileToken) {
-      console.warn(`Turnstile token could not be acquired within timeout for ${username}.`);
-      await browser.close();
-      return {
-        success: false,
-        error: 'University security check (Turnstile Captcha) timed out. Please try logging in again.'
-      };
-    }
-
-    // Now enter credentials safely
-    await page.waitForSelector('#txtUsername', { timeout: 10000 });
-    await page.type('#txtUsername', username, { delay: 20 });
-    await page.type('#txtPassword', password, { delay: 20 });
-
-    // Select session if option exists
-    try {
-      if (sessionId) {
-        await page.select('#txtSession', String(sessionId));
-      }
-    } catch (e) {}
-
-    // Brief stabilization pause before form submission
-    await new Promise((r) => setTimeout(r, 500));
-
-    // Click submit button
-    const submitBtn = await page.$('input[type="image"]');
-    if (submitBtn) {
-      await submitBtn.click();
-    } else {
-      await page.keyboard.press('Enter');
-    }
-
-    // Wait for response or navigation
-    let isOtpStep = false;
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 400));
-      const currentUrl = page.url();
-
-      if (currentUrl.includes('multiAuthentication') || (checkLoginResponseBody && checkLoginResponseBody.includes('otpBit'))) {
-        isOtpStep = true;
-        break;
-      }
-
-      if (currentUrl.includes('/main') || currentUrl.includes('/dashboardFeed')) {
-        break;
-      }
-
-      if (checkLoginResponseBody && checkLoginResponseBody.trim().startsWith('0|')) {
-        break;
-      }
-    }
-
-    // If checkLogin returned an error string
-    if (checkLoginResponseBody) {
-      const trimmed = checkLoginResponseBody.trim();
-      if (trimmed.startsWith('0|')) {
-        await browser.close();
-        const parsedError = parseChalkpadErrorMessage(trimmed);
-        return {
-          success: false,
-          error: parsedError
-        };
-      }
-    }
-
-    // CASE 1: University requires 2FA OTP verification!
-    if (isOtpStep || page.url().includes('multiAuthentication')) {
-      console.log(`Chitkara 2FA OTP step triggered for user: ${username}`);
-      
-      try {
-        if (!page.url().includes('multiAuthentication')) {
-          await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 6000 });
-        }
-      } catch (e) {}
-
-      try {
-        await page.waitForSelector('#OTPText', { timeout: 10000 });
-      } catch (e) {}
-
-      // Keep browser and page open for OTP step
+      console.log(`Interactive security check required for ${username}. Streaming widget to UI.`);
+      const { captchaImage, captchaBox } = await captureCaptchaWidget(page);
       return {
         success: true,
-        requiresOtp: true,
+        requiresCaptcha: true,
         browser,
         page,
-        message: 'A one-time verification password (OTP) has been sent to your registered university mobile/email.'
+        captchaImage,
+        captchaBox
       };
     }
 
-    // CASE 2: Still on login page without OTP and without main -> Error notice check
-    if (page.url().includes('loginManager')) {
-      let errorNotice = null;
-      try {
-        errorNotice = await page.evaluate(() => {
-          const noticeCell = document.getElementById('loginNoticeCell');
-          if (noticeCell && noticeCell.innerText) {
-            const t = noticeCell.innerText.trim();
-            if (t && t !== '[x]') return t;
-          }
-          return null;
-        });
-      } catch (e) {}
-
-      await browser.close();
-      return {
-        success: false,
-        error: errorNotice ? errorNotice.replace(/\[x\]/g, '').trim() : 'Invalid University Roll Number or Password. Please check your credentials.'
-      };
-    }
-
-    // CASE 3: Direct login without OTP (already on /main or /dashboardFeed)
-    const scrapedData = await scrapeChitkaraPages(page);
-    await browser.close();
-    return {
-      success: true,
-      requiresOtp: false,
-      ...scrapedData
-    };
+    return await submitCredentialsAndScrape(browser, page, username, password, sessionId, () => checkLoginResponseBody);
   } catch (err) {
     await browser.close().catch(() => {});
     throw err;
+  }
+}
+
+export async function clickCaptchaAndCheck(browser, page, captchaBox, clickX, clickY, username, password, sessionId) {
+  let checkLoginResponseBody = null;
+  const responseHandler = async (res) => {
+    if (res.url().includes('checkLogin')) {
+      try {
+        checkLoginResponseBody = await res.text();
+      } catch (e) {}
+    }
+  };
+  page.on('response', responseHandler);
+
+  try {
+    const targetX = Math.round((captchaBox?.x || 0) + Number(clickX || 0));
+    const targetY = Math.round((captchaBox?.y || 0) + Number(clickY || 0));
+    console.log(`Forwarding user click to Turnstile widget at (${targetX}, ${targetY})...`);
+    await page.mouse.click(targetX, targetY);
+
+    let turnstileToken = null;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await new Promise((r) => setTimeout(r, 500));
+      try {
+        turnstileToken = await page.evaluate(() => {
+          const el = document.querySelector('[name="cf-turnstile-response"]');
+          return el && el.value && el.value.length > 20 ? el.value : null;
+        });
+      } catch (e) {}
+      if (turnstileToken) {
+        console.log(`✅ Turnstile verified after user click!`);
+        break;
+      }
+    }
+
+    if (!turnstileToken) {
+      const updated = await captureCaptchaWidget(page);
+      return {
+        success: true,
+        requiresCaptcha: true,
+        ...updated
+      };
+    }
+
+    return await submitCredentialsAndScrape(browser, page, username, password, sessionId, () => checkLoginResponseBody);
+  } finally {
+    page.off('response', responseHandler);
+  }
+}
+
+export async function refreshCaptchaWidget(browser, page, username, password, sessionId) {
+  let checkLoginResponseBody = null;
+  const responseHandler = async (res) => {
+    if (res.url().includes('checkLogin')) {
+      try {
+        checkLoginResponseBody = await res.text();
+      } catch (e) {}
+    }
+  };
+  page.on('response', responseHandler);
+
+  try {
+    const turnstileToken = await page.evaluate(() => {
+      const el = document.querySelector('[name="cf-turnstile-response"]');
+      return el && el.value && el.value.length > 20 ? el.value : null;
+    }).catch(() => null);
+
+    if (turnstileToken) {
+      return await submitCredentialsAndScrape(browser, page, username, password, sessionId, () => checkLoginResponseBody);
+    }
+
+    const updated = await captureCaptchaWidget(page);
+    return {
+      success: true,
+      requiresCaptcha: true,
+      ...updated
+    };
+  } finally {
+    page.off('response', responseHandler);
   }
 }
 

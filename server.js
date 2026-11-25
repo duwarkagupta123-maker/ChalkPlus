@@ -7,7 +7,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import jwt from 'jsonwebtoken';
-import { loginToChitkaraChalkpad, verifyChitkaraOtp, resendChitkaraOtp } from './src/utils/chalkpadScraper.js';
+import { loginToChitkaraChalkpad, verifyChitkaraOtp, resendChitkaraOtp, clickCaptchaAndCheck, refreshCaptchaWidget } from './src/utils/chalkpadScraper.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -999,6 +999,28 @@ app.post('/api/chalkpad/login', async (req, res) => {
       });
     }
 
+    // Check if interactive security check (Turnstile) needs human click in ChalkPlus UI
+    if (loginResult.requiresCaptcha) {
+      const authSessionId = crypto.randomUUID();
+      activeAuthSessions.set(authSessionId, {
+        browser: loginResult.browser,
+        page: loginResult.page,
+        username: cleanRoll,
+        password,
+        sessionId,
+        captchaBox: loginResult.captchaBox,
+        createdAt: Date.now()
+      });
+
+      return res.json({
+        success: true,
+        requiresCaptcha: true,
+        authSessionId,
+        captchaImage: loginResult.captchaImage,
+        captchaBox: loginResult.captchaBox
+      });
+    }
+
     // Check if Chitkara University requires 2FA OTP verification
     if (loginResult.requiresOtp) {
       const authSessionId = crypto.randomUUID();
@@ -1020,34 +1042,10 @@ app.post('/api/chalkpad/login', async (req, res) => {
     }
 
     // Parse the live real HTML returned directly from the student's logged in session
-    const realProfile = parseChalkpadProfile(loginResult.html, cleanRoll);
-    const realAttendance = parseChalkpadAttendance(loginResult.html);
-    const realCourses = parseChalkpadCourses(loginResult.html);
-    const realCirculars = parseChalkpadCirculars(loginResult.html);
-    const realFees = parseChalkpadFees(loginResult.html);
-    const realTimetable = parseChalkpadTimetable(loginResult.html);
-    const realMarks = parseChalkpadMarks(loginResult.html, realCourses, realAttendance);
-
-    const realStudentData = {
-      profile: realProfile,
-      attendance: realAttendance,
-      marks: realMarks,
-      results: {
-        sessional: realMarks.sessionalMarks,
-        final: realMarks.finalGrades,
-        sgpa: realMarks.termSgpa,
-        cgpa: realMarks.cumulativeCgpa
-      },
-      circulars: realCirculars,
-      fees: realFees,
-      courses: realCourses,
-      timetable: realTimetable
-    };
-
-    saveStudentData(cleanRoll, realStudentData);
+    const realStudentData = buildAndSaveStudentData(cleanRoll, loginResult.html);
     const token = jwt.sign({ rollNumber: cleanRoll }, JWT_SECRET, { expiresIn: '30d' });
 
-    console.log(`✅ Authentication succeeded directly for ${cleanRoll}! Extracted ${realAttendance.length} enrolled subjects.`);
+    console.log(`✅ Authentication succeeded directly for ${cleanRoll}! Extracted ${realStudentData.attendance.length} enrolled subjects.`);
 
     return res.json({
       success: true,
@@ -1061,6 +1059,142 @@ app.post('/api/chalkpad/login', async (req, res) => {
       success: false,
       error: 'Portal connection error: ' + err.message
     });
+  }
+});
+
+function buildAndSaveStudentData(roll, html) {
+  const realProfile = parseChalkpadProfile(html, roll);
+  const realAttendance = parseChalkpadAttendance(html);
+  const realCourses = parseChalkpadCourses(html);
+  const realCirculars = parseChalkpadCirculars(html);
+  const realFees = parseChalkpadFees(html);
+  const realTimetable = parseChalkpadTimetable(html);
+  const realMarks = parseChalkpadMarks(html, realCourses, realAttendance);
+
+  const realStudentData = {
+    profile: realProfile,
+    attendance: realAttendance,
+    marks: realMarks,
+    results: {
+      sessional: realMarks.sessionalMarks,
+      final: realMarks.finalGrades,
+      sgpa: realMarks.termSgpa,
+      cgpa: realMarks.cumulativeCgpa
+    },
+    circulars: realCirculars,
+    fees: realFees,
+    courses: realCourses,
+    timetable: realTimetable
+  };
+
+  saveStudentData(roll, realStudentData);
+  return realStudentData;
+}
+
+// 2a-ii. FORWARD HUMAN CLICK ON TURNSTILE WIDGET
+app.post('/api/chalkpad/captcha-click', async (req, res) => {
+  const { authSessionId, clickX, clickY } = req.body;
+  const session = activeAuthSessions.get(authSessionId);
+  if (!session) {
+    return res.status(400).json({ success: false, error: 'Security check session expired. Please sign in again.' });
+  }
+
+  try {
+    const result = await clickCaptchaAndCheck(
+      session.browser,
+      session.page,
+      session.captchaBox,
+      clickX,
+      clickY,
+      session.username,
+      session.password,
+      session.sessionId
+    );
+
+    if (!result.success) {
+      activeAuthSessions.delete(authSessionId);
+      return res.status(401).json({ success: false, error: result.error });
+    }
+
+    if (result.requiresCaptcha) {
+      session.captchaBox = result.captchaBox;
+      return res.json({
+        success: true,
+        requiresCaptcha: true,
+        authSessionId,
+        captchaImage: result.captchaImage,
+        captchaBox: result.captchaBox
+      });
+    }
+
+    if (result.requiresOtp) {
+      return res.json({
+        success: true,
+        requiresOtp: true,
+        authSessionId,
+        message: result.message
+      });
+    }
+
+    activeAuthSessions.delete(authSessionId);
+    const realStudentData = buildAndSaveStudentData(session.username, result.html);
+    const token = jwt.sign({ rollNumber: session.username }, JWT_SECRET, { expiresIn: '30d' });
+    return res.json({ success: true, token, studentData: realStudentData });
+  } catch (err) {
+    activeAuthSessions.delete(authSessionId);
+    return res.status(500).json({ success: false, error: 'Security check error: ' + err.message });
+  }
+});
+
+// 2a-iii. REFRESH CAPTCHA SCREENSHOT / CHECK VERIFICATION STATUS
+app.post('/api/chalkpad/captcha-refresh', async (req, res) => {
+  const { authSessionId } = req.body;
+  const session = activeAuthSessions.get(authSessionId);
+  if (!session) {
+    return res.status(400).json({ success: false, error: 'Security check session expired. Please sign in again.' });
+  }
+
+  try {
+    const result = await refreshCaptchaWidget(
+      session.browser,
+      session.page,
+      session.username,
+      session.password,
+      session.sessionId
+    );
+
+    if (!result.success) {
+      activeAuthSessions.delete(authSessionId);
+      return res.status(401).json({ success: false, error: result.error });
+    }
+
+    if (result.requiresCaptcha) {
+      session.captchaBox = result.captchaBox;
+      return res.json({
+        success: true,
+        requiresCaptcha: true,
+        authSessionId,
+        captchaImage: result.captchaImage,
+        captchaBox: result.captchaBox
+      });
+    }
+
+    if (result.requiresOtp) {
+      return res.json({
+        success: true,
+        requiresOtp: true,
+        authSessionId,
+        message: result.message
+      });
+    }
+
+    activeAuthSessions.delete(authSessionId);
+    const realStudentData = buildAndSaveStudentData(session.username, result.html);
+    const token = jwt.sign({ rollNumber: session.username }, JWT_SECRET, { expiresIn: '30d' });
+    return res.json({ success: true, token, studentData: realStudentData });
+  } catch (err) {
+    activeAuthSessions.delete(authSessionId);
+    return res.status(500).json({ success: false, error: 'Refresh error: ' + err.message });
   }
 });
 
