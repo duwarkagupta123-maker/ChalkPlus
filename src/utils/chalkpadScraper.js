@@ -640,16 +640,20 @@ async function scrapeChitkaraPages(page) {
     'https://cuiet.codebrigade.in/main/load'
   ];
 
-  // 3. Fetch attendance page
+  // 3. Fetch attendance page (only stop early if actual Delivered/Attended table is present)
   for (const url of attendanceCandidates) {
     try {
       console.log(`Checking attendance URL: ${url}`);
       await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
+      await new Promise((r) => setTimeout(r, 1500));
       const html = await page.content();
       if (html && !html.includes('404 Page Not Found') && html.length > 500) {
-        console.log(`✅ Attendance found at: ${url} (length: ${html.length})`);
+        const hasAttendanceTable = html.includes('Delivered') && html.includes('Attended');
+        console.log(`Attendance candidate ${url}: length=${html.length}, hasAttendanceTable=${hasAttendanceTable}`);
         combinedHtml += ' ' + html;
-        break;
+        if (hasAttendanceTable) {
+          break;
+        }
       }
     } catch (e) {}
   }

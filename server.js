@@ -48,27 +48,8 @@ app.get('/api/debug-chrome', async (req, res) => {
   }
 });
 
-// Pure in-memory session store - Zero disk persistence (information vanishes on session end)
-const inMemoryStudentSessions = new Map();
-
-function loadStudentData(rollNumber) {
-  return inMemoryStudentSessions.get(rollNumber) || null;
-}
-
-function saveStudentData(rollNumber, data) {
-  inMemoryStudentSessions.set(rollNumber, {
-    ...data,
-    updatedAt: new Date().toISOString()
-  });
-}
-
-function loadStudentsDB() {
-  const obj = {};
-  for (const [key, val] of inMemoryStudentSessions.entries()) {
-    obj[key] = val;
-  }
-  return obj;
-}
+// Zero server-side storage: student data is fetched live and returned only to the authenticated user's browser session.
+// Nothing is saved in memory or on disk across users.
 
 // Active 2FA authentication sessions (map of authSessionId -> { browser, page, username, createdAt })
 const activeAuthSessions = new Map();
@@ -553,20 +534,18 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
 
 function parseChalkpadAttendance(html = '') {
   const subjects = [];
+  const seenCodes = new Set();
   if (!html) return subjects;
 
   const tables = html.match(/<table[\s\S]*?<\/table>/gi) || [];
-  let attendanceTable = null;
 
   for (const t of tables) {
-    if (t.includes('Delivered') && t.includes('Attended') && (t.includes('%age') || t.includes('%'))) {
-      attendanceTable = t;
-      break;
-    }
-  }
+    if (!t.includes('Delivered') || !t.includes('Attended')) continue;
+    // Skip outer layout wrapper tables that contain nested tables
+    const innerContent = t.slice(t.indexOf('>') + 1);
+    if (/<table/i.test(innerContent)) continue;
 
-  if (attendanceTable) {
-    const rows = attendanceTable.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+    const rows = t.match(/<tr[\s\S]*?<\/tr>/gi) || [];
     for (const r of rows) {
       if (r.includes('<th') || r.includes('gridRowHeader')) continue;
       const cells = (r.match(/<td[^>]*>([\s\S]*?)<\/td>/gi) || [])
@@ -581,7 +560,7 @@ function parseChalkpadAttendance(html = '') {
         const attended = parseInt(cells[6], 10);
         const dl = parseInt(cells[8] || '0', 10);
         const ml = parseInt(cells[9] || '0', 10);
-        
+
         let percentage = 0;
         const pctStr = cells[10] ? cells[10].replace('%', '').trim() : '';
         const parsedPct = parseFloat(pctStr);
@@ -591,7 +570,8 @@ function parseChalkpadAttendance(html = '') {
           percentage = Number(((attended / delivered) * 100).toFixed(2));
         }
 
-        if (code && name && !isNaN(delivered) && delivered >= 0) {
+        if (code && name && !isNaN(delivered) && delivered >= 0 && !seenCodes.has(code.toUpperCase())) {
+          seenCodes.add(code.toUpperCase());
           const isLab = name.toLowerCase().includes('lab') || name.toLowerCase().includes('practical') || name.toLowerCase().includes('front end');
           subjects.push({
             id: 'sub_' + (subjects.length + 1) + '_' + code.toLowerCase().replace(/[^a-z0-9]/g, ''),
@@ -1087,7 +1067,6 @@ function buildAndSaveStudentData(roll, html) {
     timetable: realTimetable
   };
 
-  saveStudentData(roll, realStudentData);
   return realStudentData;
 }
 
@@ -1228,35 +1207,11 @@ app.post('/api/chalkpad/verify-otp', async (req, res) => {
     // OTP succeeded! Clean up browser session
     activeAuthSessions.delete(authSessionId);
 
-    // Scrape real profile, attendance, circulars, fees, courses, timetable, marks safely (ZERO disk writes)
-    const realProfile = parseChalkpadProfile(verifyResult.html, session.username);
-    const realAttendance = parseChalkpadAttendance(verifyResult.html);
-    const realCourses = parseChalkpadCourses(verifyResult.html);
-    const realCirculars = parseChalkpadCirculars(verifyResult.html);
-    const realFees = parseChalkpadFees(verifyResult.html);
-    const realTimetable = parseChalkpadTimetable(verifyResult.html);
-    const realMarks = parseChalkpadMarks(verifyResult.html, realCourses, realAttendance);
-
-    const realStudentData = {
-      profile: realProfile,
-      attendance: realAttendance,
-      marks: realMarks,
-      results: {
-        sessional: realMarks.sessionalMarks,
-        final: realMarks.finalGrades,
-        sgpa: realMarks.termSgpa,
-        cgpa: realMarks.cumulativeCgpa
-      },
-      circulars: realCirculars,
-      fees: realFees,
-      courses: realCourses,
-      timetable: realTimetable
-    };
-
-    saveStudentData(session.username, realStudentData);
+    // Scrape real profile, attendance, circulars, fees, courses, timetable, marks safely (ZERO server storage)
+    const realStudentData = buildAndSaveStudentData(session.username, verifyResult.html);
     const token = jwt.sign({ rollNumber: session.username }, JWT_SECRET, { expiresIn: '30d' });
 
-    console.log(`✅ 2FA Verification succeeded for ${session.username}! Extracted ${realAttendance.length} enrolled subjects.`);
+    console.log(`✅ 2FA Verification succeeded for ${session.username}! Extracted ${realStudentData.attendance.length} enrolled subjects.`);
 
     return res.json({
       success: true,
@@ -1294,7 +1249,7 @@ app.post('/api/chalkpad/resend-otp', async (req, res) => {
   }
 });
 
-// 3. GET CURRENT LOGGED IN STUDENT DATA
+// 3. VERIFY JWT SESSION (No student data is stored on server)
 app.get('/api/student/current', (req, res) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -1303,77 +1258,31 @@ app.get('/api/student/current', (req, res) => {
     return res.status(401).json({ success: false, error: 'Not authenticated' });
   }
 
-  jwt.verify(token, JWT_SECRET, (err, decoded) => {
+  jwt.verify(token, JWT_SECRET, (err) => {
     if (err) {
       return res.status(403).json({ success: false, error: 'Session expired' });
     }
-
-    let data = loadStudentData(decoded.rollNumber);
-
-    if (!data) {
-      return res.json({ success: true, studentData: null });
-    }
-
-    res.json({ success: true, studentData: data });
+    res.json({ success: true, studentData: null });
   });
 });
 
-// 4. STUDENT LOOKUP (Check real authenticated student in memory - strictly real data)
+// 4. STUDENT LOOKUP (Disabled server storage - zero data saved or shared)
 app.get('/api/student/lookup', (req, res) => {
   const rollNumber = (req.query.rollNumber || '').trim();
-
   if (!rollNumber) {
     return res.status(400).json({ success: false, error: 'Roll number query parameter is required' });
-  }
-
-  // 1. Check in real authenticated student sessions in memory
-  const activeStudent = loadStudentData(rollNumber);
-  if (activeStudent && activeStudent.profile) {
-    const prof = activeStudent.profile;
-    return res.json({
-      success: true,
-      found: true,
-      student: {
-        rollNumber: prof.rollNumber,
-        fullName: prof.fullName,
-        studentPhoto: prof.studentPhoto,
-        program: prof.program,
-        group: prof.group || prof.section,
-        batch: prof.batch,
-        semester: prof.currentSemester,
-        institute: prof.institute || 'Chitkara University Institute of Engineering & Technology (CUIET)',
-        campus: prof.campus || 'Punjab Campus, Rajpura',
-        status: prof.academicStatus || 'Active / Regular Student',
-        mentor: prof.mentor,
-        residentialStatus: prof.residentialStatus,
-        source: 'Live Verified Chalkpad Profile'
-      }
-    });
   }
 
   return res.json({
     success: true,
     found: false,
-    message: `No verified active session found for Roll Number ${rollNumber}. Only real student accounts authenticated via the university login portal are displayed.`
+    message: 'Privacy mode active: ChalkPlus fetches data live for your session only and does not save or share any student records.'
   });
 });
 
-// 5. DIRECTORY LIST (Real authenticated student sessions only - zero mock/fake data)
+// 5. DIRECTORY LIST (Empty - zero student data saved on server)
 app.get('/api/student/directory', (req, res) => {
-  const studentsDb = loadStudentsDB();
-  const list = Object.entries(studentsDb).map(([roll, data]) => {
-    const p = data.profile || {};
-    return {
-      rollNumber: p.rollNumber || roll,
-      fullName: p.fullName || 'Student',
-      program: p.program || '',
-      group: p.group || p.section || '',
-      studentPhoto: p.studentPhoto || '',
-      semester: p.currentSemester || null
-    };
-  });
-
-  res.json({ success: true, students: list });
+  res.json({ success: true, students: [] });
 });
 
 // 6. PHOTO PROXY (Bypass S3 CORS or Hotlink protections with SSRF domain allowlisting)
