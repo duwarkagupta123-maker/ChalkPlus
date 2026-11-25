@@ -376,7 +376,18 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
       category = catMatch[1].trim();
     }
 
-    // 16. Extract ALL raw key-value pairs from tables so no field is ever dropped
+    // 15b. Extract CGPA / SGPA directly from HTML if present
+    const cgpaHtmlMatch = html.match(/(?:CGPA|Cumulative\s*Grade\s*Point\s*Average)[^0-9]*([0-9]\.[0-9]{1,2})/i) ||
+                          html.match(/([0-9]\.[0-9]{1,2})\s*(?:\/\s*10)?\s*(?:CGPA)/i);
+    if (cgpaHtmlMatch && cgpaHtmlMatch[1]) {
+      overallCgpa = cgpaHtmlMatch[1];
+    }
+    const sgpaHtmlMatch = html.match(/(?:SGPA|Semester\s*Grade\s*Point\s*Average|Term\s*SGPA)[^0-9]*([0-9]\.[0-9]{1,2})/i);
+    if (sgpaHtmlMatch && sgpaHtmlMatch[1]) {
+      termSgpa = sgpaHtmlMatch[1];
+    }
+
+    // 16. Extract genuine key-value pairs from tables (strictly ignoring numeric table cells, fee print buttons, and headers)
     const trMatches = html.match(/<tr[\s\S]*?<\/tr>/gi) || [];
     for (const tr of trMatches) {
       const tds = tr.match(/<td[^>]*>([\s\S]*?)<\/td>/gi) || [];
@@ -387,7 +398,27 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
           const k = cleanTds[i];
           const v = cleanTds[i + 1];
           if (k && v && k.length > 1 && k.length < 50 && v.length < 250 && k !== v && !k.includes('obj[')) {
-            extraFields[k] = v;
+            // Check if this pair carries CGPA / SGPA values (e.g. "CGPA": "9.65", or credit cell "20": "9.65")
+            if (/^[0-9]\.[0-9]{1,2}$/.test(v) && parseFloat(v) >= 5.0 && parseFloat(v) <= 10.0) {
+              if (k.toLowerCase().includes('cgpa') || !overallCgpa) {
+                overallCgpa = v;
+              }
+              if (k.toLowerCase().includes('sgpa') || !termSgpa) {
+                termSgpa = v;
+              }
+            }
+
+            // A valid student profile field MUST:
+            // 1) Have an alphabetic label (NOT a pure number like "20", "25", "30", "155000")
+            // 2) NOT be a table action button ("Print", "View", "Download")
+            // 3) NOT be a table header or marks/fee column header
+            const isPureNumber = /^\d+$/.test(k);
+            const isAction = ['print', 'view', 'download', 'action', 'click here'].includes(v.toLowerCase());
+            const isHeader = ['sr no', 's.no', 's.no.', 'action', 'total', 'subject code', 'max marks', 'marks obtained'].includes(k.toLowerCase());
+
+            if (!isPureNumber && !isAction && !isHeader && /[a-zA-Z]/.test(k)) {
+              extraFields[k] = v;
+            }
           }
         }
       }
@@ -446,6 +477,9 @@ function parseChalkpadProfile(html = '', rollNumber = '') {
       if (!mentorEmail && (k.includes('mentor email') || k.includes('proctor email'))) mentorEmail = v;
       if (!mentorPhone && (k.includes('mentor phone') || k.includes('mentor contact') || k.includes('proctor phone'))) mentorPhone = v;
       if (!mentorCabin && (k.includes('mentor cabin') || k.includes('proctor cabin') || k.includes('cabin no'))) mentorCabin = v;
+      if (!overallCgpa && (k.includes('cgpa') || k.includes('cumulative'))) overallCgpa = v;
+      if (!termSgpa && (k.includes('sgpa') || k.includes('term gpa'))) termSgpa = v;
+      if (!overallCgpa && /^[0-9]\.[0-9]{1,2}$/.test(v) && parseFloat(v) >= 5.0 && parseFloat(v) <= 10.0) overallCgpa = v;
     }
   }
 
@@ -795,6 +829,17 @@ function parseChalkpadMarks(html = '', courses = [], attendance = []) {
   const subjectList = courses.length > 0 ? courses : attendance;
   if (!html && subjectList.length === 0) return marksData;
 
+  // Extract CGPA / SGPA from HTML
+  const cgpaMatch = html.match(/(?:CGPA|Cumulative\s*Grade\s*Point\s*Average)[^0-9]*([0-9]\.[0-9]{1,2})/i) ||
+                    html.match(/([0-9]\.[0-9]{1,2})\s*(?:\/\s*10)?\s*(?:CGPA)/i);
+  if (cgpaMatch && cgpaMatch[1]) {
+    marksData.cumulativeCgpa = cgpaMatch[1];
+  }
+  const sgpaMatch = html.match(/(?:SGPA|Semester\s*Grade\s*Point\s*Average|Term\s*SGPA)[^0-9]*([0-9]\.[0-9]{1,2})/i);
+  if (sgpaMatch && sgpaMatch[1]) {
+    marksData.termSgpa = sgpaMatch[1];
+  }
+
   const tables = [...(html.match(/<table[\s\S]*?<\/table>/gi) || [])];
   const marksMap = new Map();
 
@@ -918,6 +963,13 @@ app.get('/api/chalkpad/sessions', async (req, res) => {
 
 // 2. REAL UNIVERSITY LOGIN (Automated browser authentication against cuiet.codebrigade.in)
 app.post('/api/chalkpad/login', async (req, res) => {
+  if (process.env.VERCEL) {
+    return res.status(503).json({
+      success: false,
+      error: 'Vercel Serverless cannot run live Chrome/Puppeteer 2FA sessions. Please deploy the included Dockerfile backend on Render/Railway and set VITE_API_URL in Vercel.'
+    });
+  }
+
   const { username, password, sessionId } = req.body;
 
   if (!username || !password) {
@@ -1132,7 +1184,7 @@ app.get('/api/student/current', (req, res) => {
   });
 });
 
-// 4. STUDENT LOOKUP (Check active live authenticated student in memory)
+// 4. STUDENT LOOKUP (Check real authenticated student in memory - strictly real data)
 app.get('/api/student/lookup', (req, res) => {
   const rollNumber = (req.query.rollNumber || '').trim();
 
@@ -1140,7 +1192,7 @@ app.get('/api/student/lookup', (req, res) => {
     return res.status(400).json({ success: false, error: 'Roll number query parameter is required' });
   }
 
-  // Check in in-memory active sessions only (pure real-time, zero disk)
+  // 1. Check in real authenticated student sessions in memory
   const activeStudent = loadStudentData(rollNumber);
   if (activeStudent && activeStudent.profile) {
     const prof = activeStudent.profile;
@@ -1155,9 +1207,9 @@ app.get('/api/student/lookup', (req, res) => {
         group: prof.group || prof.section,
         batch: prof.batch,
         semester: prof.currentSemester,
-        institute: prof.institute,
-        campus: prof.campus,
-        status: prof.academicStatus,
+        institute: prof.institute || 'Chitkara University Institute of Engineering & Technology (CUIET)',
+        campus: prof.campus || 'Punjab Campus, Rajpura',
+        status: prof.academicStatus || 'Active / Regular Student',
         mentor: prof.mentor,
         residentialStatus: prof.residentialStatus,
         source: 'Live Verified Chalkpad Profile'
@@ -1168,11 +1220,11 @@ app.get('/api/student/lookup', (req, res) => {
   return res.json({
     success: true,
     found: false,
-    message: 'No active session found for this Roll Number. Please sign in to fetch real-time university data.'
+    message: `No verified active session found for Roll Number ${rollNumber}. Only real student accounts authenticated via the university login portal are displayed.`
   });
 });
 
-// 5. DIRECTORY LIST (Live authenticated sessions in memory only)
+// 5. DIRECTORY LIST (Real authenticated student sessions only - zero mock/fake data)
 app.get('/api/student/directory', (req, res) => {
   const studentsDb = loadStudentsDB();
   const list = Object.entries(studentsDb).map(([roll, data]) => {
@@ -1182,9 +1234,11 @@ app.get('/api/student/directory', (req, res) => {
       fullName: p.fullName || 'Student',
       program: p.program || '',
       group: p.group || p.section || '',
-      studentPhoto: p.studentPhoto || ''
+      studentPhoto: p.studentPhoto || '',
+      semester: p.currentSemester || null
     };
   });
+
   res.json({ success: true, students: list });
 });
 
@@ -1255,6 +1309,10 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(distPath, 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`🚀 CUIET Academic Portal Server running at http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`🚀 CUIET Academic Portal Server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+export default app;

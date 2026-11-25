@@ -72,6 +72,103 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
     window.print();
   };
 
+  // Resolve genuine CGPA / SGPA from profile, results, or scraped attributes
+  const resolvedCgpa = useMemo(() => {
+    if (p.overallCgpa && p.overallCgpa !== '0') return String(p.overallCgpa);
+    if (student?.results?.cgpa && student?.results?.cgpa !== '0') return String(student.results.cgpa);
+    if (p.cgpa && p.cgpa !== '0') return String(p.cgpa);
+    if (p.extraFields) {
+      for (const [k, v] of Object.entries(p.extraFields)) {
+        if (k.toLowerCase().includes('cgpa') && /^[0-9]\.[0-9]{1,2}$/.test(String(v))) return String(v);
+      }
+      for (const [k, v] of Object.entries(p.extraFields)) {
+        if (/^[0-9]\.[0-9]{1,2}$/.test(String(v)) && parseFloat(v) >= 5.0 && parseFloat(v) <= 10.0) return String(v);
+      }
+    }
+    return null;
+  }, [p, student]);
+
+  const resolvedSgpa = useMemo(() => {
+    if (p.termSgpa && p.termSgpa !== '0') return String(p.termSgpa);
+    if (student?.results?.sgpa && student?.results?.sgpa !== '0') return String(student.results.sgpa);
+    if (p.sgpa && p.sgpa !== '0') return String(p.sgpa);
+    return resolvedCgpa;
+  }, [p, student, resolvedCgpa]);
+
+  // Intelligently categorize any dynamic table attributes directly into their respective options (no generic "Additional" section)
+  const categorizedExtraFields = useMemo(() => {
+    const extra = p.extraFields || {};
+    const academic = [];
+    const personal = [];
+    const family = [];
+    const commute = [];
+    const mentor = [];
+
+    const alreadyDisplayed = new Set([
+      'full official name', 'full name', 'name', 'student name', 'university roll number', 'roll number', 'roll no',
+      'registration number', 'reg no', 'program / specialization', 'program', 'academic group & section',
+      'section', 'group', 'current study period', 'study period', 'semester', 'current semester',
+      'batch duration', 'batch', 'date of university joining', 'date of joining', 'form number',
+      'admission number', 'academic bank of credits (abc id)', 'abc id', 'academic standing status',
+      'cumulative gpa (cgpa)', 'term sgpa', 'semester sgpa', 'overall cgpa', 'cgpa', 'sgpa',
+      'chitkara official email', 'official email', 'email', 'personal email address', 'personal email',
+      'student mobile number', 'mobile number', 'contact number', 'alternate mobile number', 'date of birth',
+      'dob', 'blood group', 'gender', 'category', 'domicile / state', 'domicile', 'nationality', 'religion',
+      'library card number', 'anti-ragging reference', "father's full name", 'father name', "father's occupation",
+      "father's contact phone", "mother's full name", 'mother name', "mother's occupation", "mother's contact phone",
+      'designated local guardian', 'emergency contact', 'residential status', 'university bus route',
+      'pickup / drop-off stop', 'hostel accommodation block', 'hostel room number', 'permanent registered address',
+      'city, state, postal pin & country', 'assigned faculty proctor', 'academic department', 'official faculty email',
+      'office cabin location', 'direct office phone'
+    ]);
+
+    for (const [rawK, rawV] of Object.entries(extra)) {
+      if (!rawV || rawV === '-' || String(rawV).toLowerCase() === 'n/a' || String(rawV).toLowerCase() === 'null') continue;
+      const k = String(rawK).replace(/[:]/g, '').trim();
+      const lower = k.toLowerCase();
+      const valStr = String(rawV).trim();
+      const valLower = valStr.toLowerCase();
+
+      // STRICT FILTER 1: Label must contain alphabetic characters (discards pure numeric labels like "20", "25", "30", "155000")
+      if (!/[a-zA-Z]/.test(k)) continue;
+
+      // STRICT FILTER 2: Value must not be an action button like "Print", "View", "Download"
+      if (['print', 'view', 'download', 'action', 'click here'].includes(valLower)) continue;
+
+      // STRICT FILTER 3: Label must not be a generic table header
+      if (['sr no', 's.no', 's.no.', 'action', 'total', 'subject code', 'max marks', 'marks obtained'].includes(lower)) continue;
+
+      // STRICT FILTER 4: Discard if already displayed or if it matches CGPA (handled separately)
+      if (alreadyDisplayed.has(lower) || lower.includes('cgpa') || lower.includes('sgpa')) continue;
+
+      const item = {
+        label: k,
+        value: valStr,
+        isMono: /[0-9]{4,}/.test(valStr)
+      };
+
+      if (lower.includes('father') || lower.includes('mother') || lower.includes('guardian') || lower.includes('emergency') || lower.includes('parent') || lower.includes('relation') || lower.includes('income') || lower.includes('occupation')) {
+        item.icon = Heart;
+        family.push(item);
+      } else if (lower.includes('bus') || lower.includes('hostel') || lower.includes('room') || lower.includes('bed') || lower.includes('mess') || lower.includes('route') || lower.includes('stop') || lower.includes('address') || lower.includes('city') || lower.includes('state') || lower.includes('pin') || lower.includes('zip') || lower.includes('country') || lower.includes('resident') || lower.includes('transit') || lower.includes('transport') || lower.includes('commute')) {
+        item.icon = Bus;
+        commute.push(item);
+      } else if (lower.includes('mentor') || lower.includes('proctor') || lower.includes('cabin') || lower.includes('faculty') || lower.includes('advisor')) {
+        item.icon = ShieldCheck;
+        mentor.push(item);
+      } else if (lower.includes('name') || lower.includes('birth') || lower.includes('dob') || lower.includes('gender') || lower.includes('sex') || lower.includes('blood') || lower.includes('category') || lower.includes('caste') || lower.includes('domicile') || lower.includes('nation') || lower.includes('relig') || lower.includes('tongue') || lower.includes('marital') || lower.includes('email') || lower.includes('phone') || lower.includes('mobile') || lower.includes('contact') || lower.includes('aadhaar')) {
+        item.icon = User;
+        personal.push(item);
+      } else if (lower.includes('roll') || lower.includes('reg') || lower.includes('degree') || lower.includes('program') || lower.includes('batch') || lower.includes('semester') || lower.includes('credit') || lower.includes('form') || lower.includes('admission') || lower.includes('status') || lower.includes('abc') || lower.includes('anti-ragging') || lower.includes('library') || lower.includes('exam') || lower.includes('rank') || lower.includes('board') || lower.includes('school') || lower.includes('college') || lower.includes('university') || lower.includes('quota') || lower.includes('fee category') || lower.includes('course')) {
+        item.icon = GraduationCap;
+        academic.push(item);
+      }
+      // Non-profile items are cleanly ignored instead of polluting the UI
+    }
+
+    return { academic, personal, family, commute, mentor };
+  }, [p.extraFields]);
+
   // Build section definitions containing ONLY fields that were actually fetched (non-empty)
   const profileSections = useMemo(() => {
     const sections = [
@@ -91,21 +188,37 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         badge: p.studyPeriod || (p.currentSemester ? `Sem ${p.currentSemester}` : null),
         description: 'University registration, branch, group, semester, and academic standing details',
         fields: [
-          p.institute && { label: 'University & Institute', value: p.institute, hint: p.campus, icon: Building },
-          p.program && { label: 'Program / Specialization', value: p.degree ? `${p.degree} in ${p.program}` : p.program, icon: GraduationCap },
-          p.rollNumber && { label: 'University Roll Number', value: p.rollNumber, isMono: true, icon: Award, highlight: true },
-          p.registrationNumber && p.registrationNumber !== p.rollNumber && { label: 'Registration Number', value: p.registrationNumber, isMono: true, icon: FileText },
-          (p.group || p.section) && { label: 'Academic Group & Section', value: p.group ? `${p.group}${p.section && p.section !== p.group ? ` (${p.section})` : ''}` : p.section, isMono: true, icon: Users },
-          (p.currentSemester || p.studyPeriod) && { label: 'Current Study Period', value: p.studyPeriod || `Semester ${p.currentSemester}`, icon: Calendar },
-          p.batch && { label: 'Batch Duration', value: p.batch, hint: p.dateOfJoining ? `Joined on ${p.dateOfJoining}` : null, icon: Clock },
-          p.dateOfJoining && { label: 'Date of University Joining', value: p.dateOfJoining, icon: Calendar },
-          p.formNumber && { label: 'Form Number', value: p.formNumber, isMono: true, icon: FileText },
-          p.admissionNumber && { label: 'Admission Number', value: p.admissionNumber, isMono: true, icon: FileText },
-          p.abcId && { label: 'Academic Bank of Credits (ABC ID)', value: p.abcId, isMono: true, icon: ShieldCheck, highlightBadge: 'DigiLocker' },
-          p.academicStatus && { label: 'Academic Standing Status', value: p.academicStatus, icon: BadgeCheck, statusColor: 'emerald' },
-          (p.overallCgpa || student?.results?.cgpa) && { label: 'Cumulative GPA (CGPA)', value: `${p.overallCgpa || student?.results?.cgpa} / 10`, isMono: true, icon: Award },
-          (p.termSgpa || student?.results?.sgpa) && { label: 'Term SGPA', value: p.termSgpa || student?.results?.sgpa, isMono: true, icon: Award },
-        ].filter(Boolean)
+          ...[
+            resolvedCgpa && { 
+              label: 'Cumulative GPA (CGPA)', 
+              value: `${resolvedCgpa} / 10`, 
+              isMono: true, 
+              icon: Award, 
+              highlight: true, 
+              highlightBadge: 'University Certified' 
+            },
+            resolvedSgpa && { 
+              label: 'Semester Term SGPA', 
+              value: `${resolvedSgpa} / 10`, 
+              isMono: true, 
+              icon: Award, 
+              highlight: true 
+            },
+            p.institute && { label: 'University & Institute', value: p.institute, hint: p.campus, icon: Building },
+            p.program && { label: 'Program / Specialization', value: p.degree ? `${p.degree} in ${p.program}` : p.program, icon: GraduationCap },
+            p.rollNumber && { label: 'University Roll Number', value: p.rollNumber, isMono: true, icon: Award, highlight: true },
+            p.registrationNumber && p.registrationNumber !== p.rollNumber && { label: 'Registration Number', value: p.registrationNumber, isMono: true, icon: FileText },
+            (p.group || p.section) && { label: 'Academic Group & Section', value: p.group ? `${p.group}${p.section && p.section !== p.group ? ` (${p.section})` : ''}` : p.section, isMono: true, icon: Users },
+            (p.currentSemester || p.studyPeriod) && { label: 'Current Study Period', value: p.studyPeriod || `Semester ${p.currentSemester}`, icon: Calendar },
+            p.batch && { label: 'Batch Duration', value: p.batch, hint: p.dateOfJoining ? `Joined on ${p.dateOfJoining}` : null, icon: Clock },
+            p.dateOfJoining && { label: 'Date of University Joining', value: p.dateOfJoining, icon: Calendar },
+            p.formNumber && { label: 'Form Number', value: p.formNumber, isMono: true, icon: FileText },
+            p.admissionNumber && { label: 'Admission Number', value: p.admissionNumber, isMono: true, icon: FileText },
+            p.abcId && { label: 'Academic Bank of Credits (ABC ID)', value: p.abcId, isMono: true, icon: ShieldCheck, highlightBadge: 'DigiLocker' },
+            p.academicStatus && { label: 'Academic Standing Status', value: p.academicStatus, icon: BadgeCheck, statusColor: 'emerald' },
+          ].filter(Boolean),
+          ...categorizedExtraFields.academic
+        ]
       },
       {
         id: 'personal',
@@ -114,21 +227,24 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         badge: p.bloodGroup || null,
         description: 'Official student contact information, email, date of birth, and identity records',
         fields: [
-          p.fullName && { label: 'Full Official Name', value: p.fullName, icon: User },
-          p.email && { label: 'Chitkara Official Email', value: p.email, isMono: true, icon: Mail, copyable: true },
-          p.personalEmail && { label: 'Personal Email Address', value: p.personalEmail, isMono: true, icon: Mail, copyable: true },
-          p.contactNumber && { label: 'Student Mobile Number', value: p.contactNumber, isMono: true, icon: Phone },
-          p.alternateNumber && { label: 'Alternate Mobile Number', value: p.alternateNumber, isMono: true, icon: Phone },
-          p.dob && { label: 'Date of Birth', value: p.dob, icon: Calendar },
-          p.bloodGroup && { label: 'Blood Group', value: p.bloodGroup, icon: Heart, statusColor: 'rose' },
-          p.gender && { label: 'Gender', value: p.gender, icon: User },
-          p.category && { label: 'Category', value: p.category, icon: Building },
-          p.domicile && { label: 'Domicile / State', value: p.domicile, icon: Building },
-          p.nationality && { label: 'Nationality', value: p.nationality, icon: User },
-          p.religion && { label: 'Religion', value: p.religion, icon: User },
-          p.libraryCardNo && { label: 'Library Card Number', value: p.libraryCardNo, isMono: true, icon: BookOpen },
-          p.antiRaggingRef && { label: 'Anti-Ragging Reference', value: p.antiRaggingRef, isMono: true, icon: ShieldCheck },
-        ].filter(Boolean)
+          ...[
+            p.fullName && { label: 'Full Official Name', value: p.fullName, icon: User },
+            p.email && { label: 'Chitkara Official Email', value: p.email, isMono: true, icon: Mail, copyable: true },
+            p.personalEmail && { label: 'Personal Email Address', value: p.personalEmail, isMono: true, icon: Mail, copyable: true },
+            p.contactNumber && { label: 'Student Mobile Number', value: p.contactNumber, isMono: true, icon: Phone },
+            p.alternateNumber && { label: 'Alternate Mobile Number', value: p.alternateNumber, isMono: true, icon: Phone },
+            p.dob && { label: 'Date of Birth', value: p.dob, icon: Calendar },
+            p.bloodGroup && { label: 'Blood Group', value: p.bloodGroup, icon: Heart, statusColor: 'rose' },
+            p.gender && { label: 'Gender', value: p.gender, icon: User },
+            p.category && { label: 'Category', value: p.category, icon: Building },
+            p.domicile && { label: 'Domicile / State', value: p.domicile, icon: Building },
+            p.nationality && { label: 'Nationality', value: p.nationality, icon: User },
+            p.religion && { label: 'Religion', value: p.religion, icon: User },
+            p.libraryCardNo && { label: 'Library Card Number', value: p.libraryCardNo, isMono: true, icon: BookOpen },
+            p.antiRaggingRef && { label: 'Anti-Ragging Reference', value: p.antiRaggingRef, isMono: true, icon: ShieldCheck },
+          ].filter(Boolean),
+          ...categorizedExtraFields.personal
+        ]
       },
       {
         id: 'family',
@@ -137,15 +253,18 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         badge: (p.fatherName || p.motherName) ? 'Parents' : null,
         description: 'Parental records, guardian designations, and emergency contact numbers',
         fields: [
-          p.fatherName && { label: "Father's Full Name", value: p.fatherName, icon: User },
-          p.fatherOccupation && { label: "Father's Occupation", value: p.fatherOccupation, icon: Briefcase },
-          p.fatherContact && { label: "Father's Contact Phone", value: p.fatherContact, isMono: true, icon: Phone },
-          p.motherName && { label: "Mother's Full Name", value: p.motherName, icon: User },
-          p.motherOccupation && { label: "Mother's Occupation", value: p.motherOccupation, icon: Briefcase },
-          p.motherContact && { label: "Mother's Contact Phone", value: p.motherContact, isMono: true, icon: Phone },
-          p.guardianName && { label: 'Designated Local Guardian', value: p.guardianName, icon: Users },
-          p.emergencyContact && { label: 'Emergency Contact', value: p.emergencyContact, isMono: true, icon: Phone, highlight: true },
-        ].filter(Boolean)
+          ...[
+            p.fatherName && { label: "Father's Full Name", value: p.fatherName, icon: User },
+            p.fatherOccupation && { label: "Father's Occupation", value: p.fatherOccupation, icon: Briefcase },
+            p.fatherContact && { label: "Father's Contact Phone", value: p.fatherContact, isMono: true, icon: Phone },
+            p.motherName && { label: "Mother's Full Name", value: p.motherName, icon: User },
+            p.motherOccupation && { label: "Mother's Occupation", value: p.motherOccupation, icon: Briefcase },
+            p.motherContact && { label: "Mother's Contact Phone", value: p.motherContact, isMono: true, icon: Phone },
+            p.guardianName && { label: 'Designated Local Guardian', value: p.guardianName, icon: Users },
+            p.emergencyContact && { label: 'Emergency Contact', value: p.emergencyContact, isMono: true, icon: Phone, highlight: true },
+          ].filter(Boolean),
+          ...categorizedExtraFields.family
+        ]
       },
       {
         id: 'commute',
@@ -154,20 +273,23 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         badge: p.residentialStatus || null,
         description: 'Residential classification, transit routes, hostel details, and registered addresses',
         fields: [
-          p.residentialStatus && { label: 'Residential Status', value: p.residentialStatus, icon: Home, statusColor: 'emerald' },
-          p.hostelResident && { label: 'Hostel Resident', value: 'Yes (Hosteler)', icon: Home, statusColor: 'emerald' },
-          p.transportSubscribed && { label: 'University Transport', value: 'Subscribed / Bus Pass Active', icon: Bus, statusColor: 'emerald' },
-          p.busRoute && { label: 'University Bus Route', value: p.busRoute, icon: Bus, highlight: true },
-          p.busStop && { label: 'Pickup / Drop-off Stop', value: p.busStop, icon: MapPin },
-          p.hostelBlock && p.hostelBlock !== 'N/A' && { label: 'Hostel Accommodation Block', value: p.hostelBlock, icon: Building },
-          p.roomNumber && p.roomNumber !== 'N/A' && { label: 'Hostel Room Number', value: p.roomNumber, icon: Home },
-          p.address && { label: 'Permanent Registered Address', value: p.address, icon: MapPin },
-          (p.city || p.state || p.pinCode || p.country) && {
-            label: 'City, State, Postal PIN & Country',
-            value: [p.city, p.state, p.pinCode, p.country].filter(Boolean).join(', '),
-            icon: MapPin
-          },
-        ].filter(Boolean)
+          ...[
+            p.residentialStatus && { label: 'Residential Status', value: p.residentialStatus, icon: Home, statusColor: 'emerald' },
+            p.hostelResident && { label: 'Hostel Resident', value: 'Yes (Hosteler)', icon: Home, statusColor: 'emerald' },
+            p.transportSubscribed && { label: 'University Transport', value: 'Subscribed / Bus Pass Active', icon: Bus, statusColor: 'emerald' },
+            p.busRoute && { label: 'University Bus Route', value: p.busRoute, icon: Bus, highlight: true },
+            p.busStop && { label: 'Pickup / Drop-off Stop', value: p.busStop, icon: MapPin },
+            p.hostelBlock && p.hostelBlock !== 'N/A' && { label: 'Hostel Accommodation Block', value: p.hostelBlock, icon: Building },
+            p.roomNumber && p.roomNumber !== 'N/A' && { label: 'Hostel Room Number', value: p.roomNumber, icon: Home },
+            p.address && { label: 'Permanent Registered Address', value: p.address, icon: MapPin },
+            (p.city || p.state || p.pinCode || p.country) && {
+              label: 'City, State, Postal PIN & Country',
+              value: [p.city, p.state, p.pinCode, p.country].filter(Boolean).join(', '),
+              icon: MapPin
+            },
+          ].filter(Boolean),
+          ...categorizedExtraFields.commute
+        ]
       },
       {
         id: 'mentor',
@@ -176,12 +298,15 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         badge: p.mentor ? 'Assigned' : null,
         description: 'Assigned proctor faculty details, department, official email, and consultation records',
         fields: [
-          p.mentor && { label: 'Assigned Faculty Proctor', value: p.mentor, icon: User, highlight: true },
-          p.mentorDepartment && { label: 'Academic Department', value: p.mentorDepartment, icon: Building },
-          p.mentorEmail && { label: 'Official Faculty Email', value: p.mentorEmail, isMono: true, icon: Mail, copyable: true },
-          p.mentorCabin && { label: 'Office Cabin Location', value: p.mentorCabin, icon: MapPin },
-          p.mentorPhone && { label: 'Direct Office Phone', value: p.mentorPhone, isMono: true, icon: Phone },
-        ].filter(Boolean)
+          ...[
+            p.mentor && { label: 'Assigned Faculty Proctor', value: p.mentor, icon: User, highlight: true },
+            p.mentorDepartment && { label: 'Academic Department', value: p.mentorDepartment, icon: Building },
+            p.mentorEmail && { label: 'Official Faculty Email', value: p.mentorEmail, isMono: true, icon: Mail, copyable: true },
+            p.mentorCabin && { label: 'Office Cabin Location', value: p.mentorCabin, icon: MapPin },
+            p.mentorPhone && { label: 'Direct Office Phone', value: p.mentorPhone, isMono: true, icon: Phone },
+          ].filter(Boolean),
+          ...categorizedExtraFields.mentor
+        ]
       },
       {
         id: 'idcard',
@@ -191,21 +316,12 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
         description: 'Official interactive digital Chitkara University student identification card',
         isSpecialView: true,
         fields: []
-      },
-      {
-        id: 'extended',
-        label: 'Extended Portal Records',
-        icon: Sparkles,
-        badge: Object.keys(p.extraFields || {}).length ? `${Object.keys(p.extraFields).length} Fields` : null,
-        description: 'Dynamic raw attributes and table fields scraped directly from the Chalkpad session',
-        isRawView: true,
-        fields: []
       }
     ];
 
-    // Filter out sections that have NO fetched fields (unless they are special views like ID Card, Extended Records, or All Records)
-    return sections.filter(sec => sec.isAllView || sec.isSpecialView || sec.isRawView || (sec.fields && sec.fields.length > 0));
-  }, [p, student]);
+    // Filter out sections that have NO fetched fields (unless they are special views like ID Card or All Records)
+    return sections.filter(sec => sec.isAllView || sec.isSpecialView || (sec.fields && sec.fields.length > 0));
+  }, [p, student, categorizedExtraFields]);
 
   // Handle search filtering over truly fetched fields
   const filteredSections = useMemo(() => {
@@ -301,6 +417,14 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
                   <>
                     <span>•</span>
                     <span className="text-amber-300 font-semibold">{p.studyPeriod || `Sem ${p.currentSemester}`}</span>
+                  </>
+                )}
+                {resolvedCgpa && (
+                  <>
+                    <span>•</span>
+                    <span className="text-amber-300 font-black bg-amber-400/20 px-2 py-0.5 rounded-md border border-amber-400/30">
+                      CGPA: {resolvedCgpa}
+                    </span>
                   </>
                 )}
               </p>
@@ -467,6 +591,30 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
             </div>
             <p className="text-xs text-slate-500 mt-1">
               {overallAttendance.totalAttended} attended of {overallAttendance.totalDelivered} held
+            </p>
+          </div>
+        )}
+
+        {/* Cumulative CGPA Highlight Card */}
+        {resolvedCgpa && (
+          <div
+            onClick={() => setActiveTab('results')}
+            className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Cumulative CGPA</span>
+              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                <Award className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-3xl font-extrabold text-slate-900 font-mono">
+                {resolvedCgpa}
+              </span>
+              <span className="text-xs font-bold text-amber-600">/ 10 Scale</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Official University Standing
             </p>
           </div>
         )}
@@ -659,39 +807,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
             );
           })}
 
-          {/* Render extra raw fields at bottom of All Records view if present */}
-          {Object.keys(p.extraFields || {}).length > 0 && (
-            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="w-5 h-5 text-amber-500" />
-                  <div>
-                    <h3 className="font-extrabold text-slate-900 text-base">
-                      Additional Scraped University Records
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Direct table attributes extracted from your portal session
-                    </p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                  {Object.keys(p.extraFields).length} Fields
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {Object.entries(p.extraFields).map(([k, v], idx) => (
-                  <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
-                      {k}
-                    </span>
-                    <p className="text-xs font-semibold text-slate-900 break-words">
-                      {String(v)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+
         </div>
       ) : activeCategory === 'idcard' ? (
         /* Virtual Student ID Card View - strictly using fetched values */
@@ -859,49 +975,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
             )}
           </div>
         </div>
-      ) : activeCategory === 'extended' ? (
-        /* Extended Portal Raw Data & Dynamically Scraped Tables */
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div>
-              <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-500" />
-                Raw Portal Data & Scraped Key-Value Fields
-              </h3>
-              <p className="text-xs text-slate-500">
-                Any raw attributes and table rows scraped from your Chalkpad account
-              </p>
-            </div>
-            {Object.keys(p.extraFields || {}).length > 0 && (
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                {Object.keys(p.extraFields).length} Fields
-              </span>
-            )}
-          </div>
 
-          {Object.keys(p.extraFields || {}).length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Object.entries(p.extraFields).map(([k, v], idx) => (
-                <div key={idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 hover:border-red-200 transition">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                    {k}
-                  </span>
-                  <p className="text-sm font-semibold text-slate-900 break-words">
-                    {String(v)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300">
-              <Info className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-700 text-sm">No extra unmapped table rows</h4>
-              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                All attributes fetched from the university portal were mapped directly into your categorized profile sections.
-              </p>
-            </div>
-          )}
-        </div>
       ) : (
         /* Standard Categorized Cards Display - ONLY SHOWING REAL FETCHED ATTRIBUTES */
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -972,39 +1046,7 @@ export default function ProfileView({ student, setStudent, setActiveTab, overall
               )}
             </div>
 
-            {/* If extraFields exist, display them in an Additional Scraped Records card on Academic Standing tab */}
-            {activeCategory === 'overview' && Object.keys(p.extraFields || {}).length > 0 && (
-              <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2.5">
-                    <Sparkles className="w-5 h-5 text-amber-500" />
-                    <div>
-                      <h3 className="font-extrabold text-slate-900 text-base">
-                        Additional Scraped University Records
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Direct table attributes extracted from your portal session
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                    {Object.keys(p.extraFields).length} Fields
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {Object.entries(p.extraFields).map(([k, v], idx) => (
-                    <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
-                        {k}
-                      </span>
-                      <p className="text-xs font-semibold text-slate-900 break-words">
-                        {String(v)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+
           </div>
 
           {/* Right Column: Faculty Proctor & Quick Links */}

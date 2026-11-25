@@ -219,9 +219,11 @@ export default function LookupPage() {
               <div className="flex-1 space-y-4 text-left w-full">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-200">
-                      {result.batch || 'Batch 2025 - 2029'}
-                    </span>
+                    {result.batch && (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-200">
+                        {result.batch}
+                      </span>
+                    )}
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                       {result.status || 'Active Standing'}
                     </span>
@@ -234,9 +236,11 @@ export default function LookupPage() {
                   <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
                     {result.fullName}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-1 font-medium">
-                    {result.program || 'Computer Science & Engineering (Artificial Intelligence & Machine Learning)'}
-                  </p>
+                  {result.program && (
+                    <p className="text-xs sm:text-sm text-slate-600 mt-1 font-medium">
+                      {result.program}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100 text-xs">
@@ -244,18 +248,24 @@ export default function LookupPage() {
                     <span className="text-slate-500 font-medium block">University Roll Number</span>
                     <span className="font-mono font-bold text-slate-900 text-sm mt-0.5 block">{result.rollNumber}</span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-500 font-medium block">Academic Semester</span>
-                    <span className="font-bold text-slate-900 text-sm mt-0.5 block">Semester {result.semester || 3}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-500 font-medium block">Institute / College</span>
-                    <span className="font-semibold text-slate-800 mt-0.5 block">{result.institute || 'CUIET'}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-500 font-medium block">Campus Location</span>
-                    <span className="font-semibold text-slate-800 mt-0.5 block">{result.campus || 'Punjab Campus, Rajpura'}</span>
-                  </div>
+                  {result.semester && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-slate-500 font-medium block">Academic Semester</span>
+                      <span className="font-bold text-slate-900 text-sm mt-0.5 block">Semester {result.semester}</span>
+                    </div>
+                  )}
+                  {result.institute && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-slate-500 font-medium block">Institute / College</span>
+                      <span className="font-semibold text-slate-800 mt-0.5 block">{result.institute}</span>
+                    </div>
+                  )}
+                  {result.campus && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-slate-500 font-medium block">Campus Location</span>
+                      <span className="font-semibold text-slate-800 mt-0.5 block">{result.campus}</span>
+                    </div>
+                  )}
                   {result.mentor && (
                     <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
                       <span className="text-slate-500 font-medium block">Teacher Proctor / Mentor</span>
@@ -289,60 +299,72 @@ export default function LookupPage() {
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-red-600" />
             <h3 className="font-bold text-slate-900 text-base">
-              Chitkara University Student Directory
+              Chitkara University Verified Student Directory
             </h3>
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            {directoryList.length} Student{directoryList.length === 1 ? '' : 's'} Indexed
+            {directoryList.length} Verified Student{directoryList.length === 1 ? '' : 's'}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-          {directoryList.map((s) => (
-            <div
-              key={s.rollNumber}
-              onClick={() => {
-                setSearchRoll(s.rollNumber);
-                handleSearch(s.rollNumber);
-              }}
-              className="p-4 rounded-xl border border-slate-200 hover:border-red-500 hover:shadow-md transition cursor-pointer bg-white group flex items-center gap-3.5"
-            >
-              <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0">
-                {s.studentPhoto ? (
-                  <img 
-                    src={s.studentPhoto} 
-                    alt={s.fullName} 
-                    className="w-full h-full object-cover group-hover:scale-105 transition"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                      const fallback = e.currentTarget.parentElement?.querySelector('.fallback-initials');
-                      if (fallback) fallback.classList.remove('hidden');
-                    }}
-                  />
-                ) : null}
-                <div className={`fallback-initials w-full h-full bg-slate-800 flex items-center justify-center text-lg font-black text-white ${s.studentPhoto ? 'hidden' : 'flex'}`}>
-                  {s.fullName ? s.fullName.slice(0, 2) : 'CU'}
+        {directoryList.length === 0 ? (
+          <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+            <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+            <h4 className="font-bold text-slate-700 text-sm">No other student sessions active</h4>
+            <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+              Zero simulated or fake data policy. Only genuine Chitkara University students who authenticate live through this portal will appear in this directory.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {directoryList.map((s) => (
+              <div
+                key={s.rollNumber}
+                onClick={() => {
+                  setSearchRoll(s.rollNumber);
+                  handleSearch(s.rollNumber);
+                }}
+                className="p-4 rounded-xl border border-slate-200 hover:border-red-500 hover:shadow-md transition cursor-pointer bg-white group flex items-center gap-3.5"
+              >
+                <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0">
+                  {s.studentPhoto ? (
+                    <img 
+                      src={s.studentPhoto} 
+                      alt={s.fullName} 
+                      className="w-full h-full object-cover group-hover:scale-105 transition"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                        const fallback = e.currentTarget.parentElement?.querySelector('.fallback-initials');
+                        if (fallback) fallback.classList.remove('hidden');
+                      }}
+                    />
+                  ) : null}
+                  <div className={`fallback-initials w-full h-full bg-slate-800 flex items-center justify-center text-lg font-black text-white ${s.studentPhoto ? 'hidden' : 'flex'}`}>
+                    {s.fullName ? s.fullName.slice(0, 2) : 'CU'}
+                  </div>
                 </div>
-              </div>
 
-              <div className="min-w-0 flex-1">
-                <h4 className="font-bold text-slate-900 text-sm truncate group-hover:text-red-600 transition">
-                  {s.fullName}
-                </h4>
-                <p className="text-xs font-mono font-semibold text-slate-500">
-                  {s.rollNumber}
-                </p>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
-                  <span>{s.group || 'U25AIML-G8'}</span>
-                  <span>•</span>
-                  <span>Sem {s.semester || 3}</span>
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-bold text-slate-900 text-sm truncate group-hover:text-red-600 transition">
+                    {s.fullName}
+                  </h4>
+                  <p className="text-xs font-mono font-semibold text-slate-500">
+                    {s.rollNumber}
+                  </p>
+                  {(s.group || s.semester) && (
+                    <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
+                      {s.group && <span>{s.group}</span>}
+                      {s.group && s.semester && <span>•</span>}
+                      {s.semester && <span>Sem {s.semester}</span>}
+                    </div>
+                  )}
                 </div>
-              </div>
 
-              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-red-600 transition shrink-0" />
-            </div>
-          ))}
-        </div>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-red-600 transition shrink-0" />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Expanded Photo Lightbox Modal */}

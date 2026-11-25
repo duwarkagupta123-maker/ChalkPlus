@@ -111,12 +111,14 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 
 export async function loginToChitkaraChalkpad(username, password, sessionId = '20') {
   const executablePath = await getChromeExecutablePath();
-  const isHeadless = process.env.HEADLESS === 'true';
+  const isHeadless = process.env.HEADLESS === 'true' || (process.platform === 'linux' && !process.env.DISPLAY);
   const launchOptions = {
     headless: isHeadless ? 'new' : false,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
       '--window-position=-2400,-2400',
       '--window-size=1280,800',
       '--no-first-run',

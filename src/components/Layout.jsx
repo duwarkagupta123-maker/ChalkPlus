@@ -82,6 +82,7 @@ export default function Layout({ children }) {
     { to: '/attendance', label: 'Attendance', icon: Calendar, badge: subjects.length > 0 ? `${overallAttendance.overallPercentage}%` : null },
     { to: '/timetable', label: 'Schedule', icon: Clock },
     { to: '/results', label: 'Marks & Results', icon: Award },
+    { to: '/lookup', label: 'Classmates', icon: Users },
     { to: '/notices', label: 'Notices', icon: Bell, badge: circulars.length > 0 ? `${circulars.length}` : null },
   ];
 
@@ -90,7 +91,6 @@ export default function Layout({ children }) {
     { to: '/fees', label: 'Fee Portal & Receipts', icon: Receipt, desc: 'Verified payments & clearance' },
     { to: '/courses', label: 'Enrolled Courses', icon: BookOpen, desc: 'Term credits & subjects' },
     { to: '/calculator', label: 'Bunk Calculator', icon: Calculator, desc: 'Target & safe bunks buffer' },
-    { to: '/lookup', label: 'Student Directory', icon: Users, desc: 'Roll number & photo cards' },
     { to: '/profile', label: 'Student Profile', icon: User, desc: 'Personal & academic records' }
   ];
 
@@ -370,14 +370,14 @@ export default function Layout({ children }) {
         {children}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (5 core tabs) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-lg border-t border-slate-200 px-2 py-1.5 shadow-2xl flex items-center justify-around">
+      {/* Mobile Bottom Navigation Bar (Core tabs) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-lg border-t border-slate-200 px-1 py-1.5 shadow-2xl flex items-center justify-around">
         {[
           { to: '/', label: 'Home', icon: Home, exact: true },
           { to: '/attendance', label: 'Attendance', icon: Calendar },
           { to: '/timetable', label: 'Schedule', icon: Clock },
           { to: '/results', label: 'Results', icon: Award },
-          { to: '/notices', label: 'Notices', icon: Bell },
+          { to: '/lookup', label: 'Classmates', icon: Users },
         ].map((item) => {
           const Icon = item.icon;
           const isActive = item.exact 
