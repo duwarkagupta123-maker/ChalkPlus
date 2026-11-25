@@ -133,7 +133,17 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
     launchOptions.executablePath = executablePath;
   }
 
-  const browser = await puppeteer.launch(launchOptions);
+  let browser;
+  try {
+    browser = await puppeteer.launch(launchOptions);
+  } catch (launchErr) {
+    if (launchOptions.headless !== 'new') {
+      console.warn('Headed Chrome launch failed, falling back to headless=new:', launchErr.message);
+      browser = await puppeteer.launch({ ...launchOptions, headless: 'new' });
+    } else {
+      throw launchErr;
+    }
+  }
 
   try {
     const page = (await browser.pages())[0] || (await browser.newPage());

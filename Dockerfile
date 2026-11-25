@@ -52,5 +52,5 @@ ENV NODE_ENV=production
 
 EXPOSE 5001
 
-# Run with Xvfb virtual display so Chrome runs in headed mode (reliably passes Cloudflare Turnstile)
-CMD ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x800x24", "node", "server.js"]
+# Start Xvfb in background on :99 (no xauth blocking) and exec node server.js immediately so port binds in <1s
+CMD ["sh", "-c", "Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 & export DISPLAY=:99 && exec node server.js"]
