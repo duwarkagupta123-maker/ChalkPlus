@@ -111,20 +111,26 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 
 async function captureCaptchaWidget(page) {
   let box = null;
-  try {
-    const captchaEl = await page.$('#loginCaptcha');
-    if (captchaEl) {
-      const rawBox = await captchaEl.boundingBox();
-      if (rawBox && rawBox.width > 0 && rawBox.height > 0) {
-        box = {
-          x: Math.max(0, Math.floor(rawBox.x - 10)),
-          y: Math.max(0, Math.floor(rawBox.y - 10)),
-          width: Math.min(1280, Math.ceil(rawBox.width + 20)),
-          height: Math.min(800, Math.ceil(rawBox.height + 20))
-        };
+  // Wait briefly for Turnstile container/iframe to finish rendering its dimensions
+  for (let i = 0; i < 6; i++) {
+    try {
+      const captchaEl = await page.$('#loginCaptcha');
+      if (captchaEl) {
+        await captchaEl.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' })).catch(() => {});
+        const rawBox = await captchaEl.boundingBox();
+        if (rawBox && rawBox.width >= 120 && rawBox.height >= 45) {
+          box = {
+            x: Math.max(0, Math.floor(rawBox.x - 4)),
+            y: Math.max(0, Math.floor(rawBox.y - 4)),
+            width: Math.min(1280, Math.ceil(rawBox.width + 8)),
+            height: Math.min(800, Math.ceil(rawBox.height + 8))
+          };
+          break;
+        }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 400));
+  }
 
   if (!box) {
     box = { x: 0, y: 0, width: 1280, height: 800 };
@@ -366,10 +372,11 @@ export async function clickCaptchaAndCheck(browser, page, captchaBox, clickX, cl
     const targetX = Math.round((captchaBox?.x || 0) + Number(clickX || 0));
     const targetY = Math.round((captchaBox?.y || 0) + Number(clickY || 0));
     console.log(`Forwarding user click to Turnstile widget at (${targetX}, ${targetY})...`);
+    await page.mouse.move(targetX, targetY, { steps: 6 });
     await page.mouse.click(targetX, targetY);
 
     let turnstileToken = null;
-    for (let attempt = 0; attempt < 12; attempt++) {
+    for (let attempt = 0; attempt < 16; attempt++) {
       await new Promise((r) => setTimeout(r, 500));
       try {
         turnstileToken = await page.evaluate(() => {

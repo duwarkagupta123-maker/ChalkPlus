@@ -88,6 +88,15 @@ export default function LoginPage() {
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
+  // Auto-refresh captcha widget preview gently if it's still loading/verifying
+  useEffect(() => {
+    if (!requiresCaptcha || !authSessionId || loading) return;
+    const timer = setTimeout(() => {
+      handleRefreshCaptcha(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [requiresCaptcha, authSessionId, captchaImage, loading]);
+
   // Fetch real sessions from Chitkara server and auto-fill current month session
   useEffect(() => {
     apiFetch('/api/chalkpad/sessions')
@@ -197,10 +206,12 @@ export default function LoginPage() {
     }
   };
 
-  const handleRefreshCaptcha = async () => {
+  const handleRefreshCaptcha = async (silent = false) => {
     if (loading || !authSessionId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const { data } = await apiFetch('/api/chalkpad/captcha-refresh', {
         method: 'POST',
@@ -225,14 +236,14 @@ export default function LoginPage() {
           sessionStorage.setItem('cuiet_session_student_data', JSON.stringify(data.studentData));
           navigate('/');
         }
-      } else {
+      } else if (!silent) {
         setError(data.error || 'Session expired. Please sign in again.');
         setRequiresCaptcha(false);
       }
     } catch (err) {
-      setError('Refresh error: ' + err.message);
+      if (!silent) setError('Refresh error: ' + err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -376,48 +387,68 @@ export default function LoginPage() {
           {/* VIEW 0: INTERACTIVE HUMAN SECURITY CHECK */}
           {requiresCaptcha ? (
             <div className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium leading-relaxed flex items-start gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-2xl bg-slate-900 text-white text-xs leading-relaxed flex items-start gap-3 shadow-md">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-amber-400" />
+                </div>
                 <div>
-                  <p className="font-bold text-amber-950">Complete Chitkara Security Check</p>
-                  <p className="mt-0.5">Tap or click directly on the verification checkbox below to proceed to OTP verification.</p>
+                  <p className="font-bold text-white text-[13px]">University Security Check</p>
+                  <p className="text-slate-300 mt-0.5">
+                    Click the checkbox inside the security box below. Once verified, you will proceed straight to OTP.
+                  </p>
                 </div>
               </div>
 
-              <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 flex flex-col items-center justify-center relative overflow-hidden">
-                {captchaImage && (
-                  <img
-                    src={captchaImage}
-                    alt="Chitkara Security Verification"
-                    onClick={handleCaptchaImageClick}
-                    className={`max-w-full rounded-xl border border-slate-200 shadow-sm cursor-pointer select-none ${loading ? 'opacity-60 pointer-events-none' : 'hover:ring-2 hover:ring-red-500'}`}
-                  />
-                )}
-                {loading && (
-                  <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] flex items-center justify-center">
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 text-white text-xs font-bold shadow">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Verifying...</span>
+              <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-bold text-slate-500">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Live Chitkara Verification
+                  </span>
+                  <span className="text-slate-400 font-medium">Tap checkbox</span>
+                </div>
+
+                <div className="p-5 bg-gradient-to-b from-slate-50/70 to-white flex flex-col items-center justify-center relative min-h-[110px]">
+                  {captchaImage ? (
+                    <img
+                      src={captchaImage}
+                      alt="Chitkara Security Verification"
+                      onClick={handleCaptchaImageClick}
+                      className={`w-full max-w-[330px] rounded-xl border border-slate-200 shadow-sm cursor-pointer select-none transition-all ${loading ? 'opacity-50 pointer-events-none scale-[0.99]' : 'hover:border-red-400 hover:shadow-md active:scale-[0.99]'}`}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
+                      <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                      <span>Loading security box...</span>
                     </div>
-                  </div>
-                )}
+                  )}
+
+                  {loading && (
+                    <div className="absolute inset-0 bg-white/70 backdrop-blur-[1px] flex items-center justify-center">
+                      <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-lg">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                        <span>Checking verification...</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between pt-1">
                 <button
                   type="button"
-                  onClick={handleRefreshCaptcha}
+                  onClick={() => handleRefreshCaptcha(false)}
                   disabled={loading}
-                  className="text-xs font-bold text-slate-600 hover:text-slate-900 disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Refresh Check</span>
+                  <span>Refresh Box</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleBackToLogin}
-                  className="text-xs font-bold text-red-600 hover:text-red-800 flex items-center gap-1"
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1 transition"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Back to Login</span>
