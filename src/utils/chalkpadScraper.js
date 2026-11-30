@@ -112,7 +112,7 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 async function captureCaptchaWidget(page) {
   let box = null;
   // Wait briefly for Turnstile container/iframe to finish rendering its dimensions
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     try {
       const captchaEl = await page.$('#loginCaptcha');
       if (captchaEl) {
@@ -129,7 +129,7 @@ async function captureCaptchaWidget(page) {
         }
       }
     } catch (e) {}
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 200));
   }
 
   if (!box) {
@@ -317,11 +317,11 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
       timeout: 25000
     });
 
-    // Wait briefly to see if Turnstile verifies passively without interaction
+    // Quick passive check (1.2s) before showing interactive security widget
     console.log(`Checking Cloudflare Turnstile status for ${username}...`);
     let turnstileToken = null;
 
-    for (let attempt = 0; attempt < 10; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         turnstileToken = await page.evaluate(() => {
           const el = document.querySelector('[name="cf-turnstile-response"]');
@@ -334,7 +334,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
         break;
       }
 
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 400));
     }
 
     if (!turnstileToken) {
@@ -603,8 +603,8 @@ export async function resendChitkaraOtp(page) {
 async function scrapeChitkaraPages(page) {
   let combinedHtml = '';
 
-  // 1. Wait 3.5s for dashboardFeed to finish rendering DOM and AJAX feeds
-  await new Promise((r) => setTimeout(r, 3500));
+  // 1. Brief wait for dashboardFeed DOM & links
+  await new Promise((r) => setTimeout(r, 1200));
 
   try {
     const feedHtml = await page.content();
@@ -642,54 +642,6 @@ async function scrapeChitkaraPages(page) {
     'https://cuiet.codebrigade.in/studentDetails'
   ].filter(Boolean);
 
-  const mainPortalCandidates = [
-    'https://cuiet.codebrigade.in/main',
-    'https://cuiet.codebrigade.in/main/load'
-  ];
-
-  // 3. Fetch attendance page (only stop early if actual Delivered/Attended table is present)
-  for (const url of attendanceCandidates) {
-    try {
-      console.log(`Checking attendance URL: ${url}`);
-      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-      await new Promise((r) => setTimeout(r, 1500));
-      const html = await page.content();
-      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
-        const hasAttendanceTable = html.includes('Delivered') && html.includes('Attended');
-        console.log(`Attendance candidate ${url}: length=${html.length}, hasAttendanceTable=${hasAttendanceTable}`);
-        combinedHtml += ' ' + html;
-        if (hasAttendanceTable) {
-          break;
-        }
-      }
-    } catch (e) {}
-  }
-
-  // 4. Fetch student details page & trigger NonCCE marks report
-  for (const url of detailsCandidates) {
-    try {
-      console.log(`Checking profile URL: ${url}`);
-      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-      
-      // Trigger studentDetails marks AJAX if present
-      try {
-        await page.evaluate(() => {
-          if (typeof createNonCce === 'function') createNonCce();
-          if (typeof createNonCceReport === 'function') createNonCceReport();
-        });
-        await new Promise((r) => setTimeout(r, 1500));
-      } catch (e) {}
-
-      const html = await page.content();
-      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
-        console.log(`✅ Profile details & marks found at: ${url} (length: ${html.length})`);
-        combinedHtml += ' ' + html;
-        break;
-      }
-    } catch (e) {}
-  }
-
-  // 5. Fetch performance & marks module
   const performanceCandidates = [
     findLink('performance'),
     findLink('mark'),
@@ -699,30 +651,86 @@ async function scrapeChitkaraPages(page) {
     'https://cuiet.codebrigade.in/studentPerformanceParent'
   ].filter(Boolean);
 
-  for (const url of performanceCandidates) {
-    try {
-      console.log(`Checking marks/performance URL: ${url}`);
-      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-      await new Promise((r) => setTimeout(r, 2000));
-      const html = await page.content();
-      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
-        console.log(`✅ Performance & marks found at: ${url} (length: ${html.length})`);
-        combinedHtml += ' ' + html;
+  const mainPortalCandidates = [
+    'https://cuiet.codebrigade.in/main',
+    'https://cuiet.codebrigade.in/main/load'
+  ];
+
+  // 3. Fast parallel in-browser fetch using authenticated session cookies
+  const allUrls = [...new Set([
+    ...attendanceCandidates,
+    ...detailsCandidates,
+    ...performanceCandidates,
+    ...mainPortalCandidates
+  ])];
+
+  let fetchedResults = {};
+  try {
+    fetchedResults = await page.evaluate(async (urls) => {
+      const out = {};
+      await Promise.all(urls.map(async (u) => {
+        try {
+          const res = await fetch(u, { credentials: 'include' });
+          if (res.ok) {
+            const text = await res.text();
+            if (text && !text.includes('404 Page Not Found') && text.length > 500) {
+              out[u] = text;
+            }
+          }
+        } catch (e) {}
+      }));
+      return out;
+    }, allUrls);
+  } catch (e) {}
+
+  let foundAttendance = false;
+  for (const url of attendanceCandidates) {
+    const html = fetchedResults[url];
+    if (html) {
+      combinedHtml += ' ' + html;
+      if (html.includes('Delivered') && html.includes('Attended')) {
+        console.log(`✅ Attendance fetched in parallel at: ${url} (length: ${html.length})`);
+        foundAttendance = true;
         break;
       }
-    } catch (e) {}
+    }
   }
 
-  // 6. Fetch main portal layout
+  for (const url of detailsCandidates) {
+    if (fetchedResults[url]) {
+      combinedHtml += ' ' + fetchedResults[url];
+      break;
+    }
+  }
+  for (const url of performanceCandidates) {
+    if (fetchedResults[url]) {
+      combinedHtml += ' ' + fetchedResults[url];
+      break;
+    }
+  }
   for (const url of mainPortalCandidates) {
-    try {
-      await page.goto(url, { waitUntil: 'networkidle2', timeout: 15000 });
-      const html = await page.content();
-      if (html && !html.includes('404 Page Not Found') && html.length > 500) {
-        combinedHtml += ' ' + html;
-        break;
-      }
-    } catch (e) {}
+    if (fetchedResults[url]) {
+      combinedHtml += ' ' + fetchedResults[url];
+      break;
+    }
+  }
+
+  // Fallback to page.goto only if parallel fetch didn't catch the Delivered/Attended table
+  if (!foundAttendance) {
+    for (const url of attendanceCandidates) {
+      try {
+        console.log(`Fallback checking attendance URL: ${url}`);
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 12000 });
+        await new Promise((r) => setTimeout(r, 1200));
+        const html = await page.content();
+        if (html && !html.includes('404 Page Not Found') && html.length > 500) {
+          combinedHtml += ' ' + html;
+          if (html.includes('Delivered') && html.includes('Attended')) {
+            break;
+          }
+        }
+      } catch (e) {}
+    }
   }
 
   const cookies = await page.cookies();

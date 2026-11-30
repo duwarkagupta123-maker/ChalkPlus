@@ -310,8 +310,11 @@ export default function LoginPage() {
     setError(null);
   };
 
+  // Pre-dashboard stage helper (1 = Credentials, 2 = Security Check, 3 = 2FA OTP)
+  const currentStage = requiresOtp ? 3 : requiresCaptcha ? 2 : 1;
+
   return (
-    <div className="min-h-screen relative flex flex-col justify-center items-center px-4 py-12 overflow-hidden bg-slate-950">
+    <div className="min-h-screen relative flex flex-col justify-center items-center px-4 py-8 sm:py-12 overflow-hidden bg-slate-950">
       {/* Chitkara University Campus Background Image */}
       <div 
         className="absolute inset-0 bg-cover bg-center bg-no-repeat transform scale-105"
@@ -321,22 +324,22 @@ export default function LoginPage() {
       />
 
       {/* Dark Ambient Glassmorphic Overlay for Contrast & Readability */}
-      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/85 via-slate-900/80 to-slate-950/90 backdrop-blur-[2px]" />
+      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-slate-900/85 to-slate-950/95 backdrop-blur-[3px]" />
 
       {/* Red Ambient Glows */}
       <div className="absolute top-0 right-0 w-96 h-96 bg-red-600/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-96 h-96 bg-red-800/20 rounded-full blur-3xl pointer-events-none" />
 
       {/* Campus Location Badge */}
-      <div className="absolute top-4 left-4 sm:top-6 sm:left-6 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white text-[11px] font-semibold">
+      <div className="hidden sm:flex absolute top-6 left-6 z-20 items-center gap-2 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white text-[11px] font-semibold">
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
         <span className="text-slate-200">Chitkara University • Punjab Campus</span>
       </div>
 
       <div className="max-w-md w-full relative z-10">
         {/* University & App Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 items-center justify-center text-white shadow-2xl shadow-red-600/40 font-black text-2xl mb-4 border border-white/20 transform hover:scale-105 transition">
+        <div className="text-center mb-6">
+          <div className="inline-flex w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-red-600 to-red-800 items-center justify-center text-white shadow-2xl shadow-red-600/40 font-black text-xl sm:text-2xl mb-3 border border-white/20 transform hover:scale-105 transition">
             C+
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight flex items-center justify-center gap-1.5">
@@ -346,16 +349,53 @@ export default function LoginPage() {
               PRO
             </span>
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1.5 font-medium">
+          <p className="text-xs sm:text-sm text-slate-300 mt-1 font-medium">
             Chitkara University Academic Intelligence Portal
           </p>
         </div>
 
+        {/* Interactive 3-Stage Stepper */}
+        <div className="mb-4 px-2">
+          <div className="flex items-center justify-between bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl p-2 text-[11px] font-bold">
+            {[
+              { step: 1, label: 'Sign In' },
+              { step: 2, label: 'Security' },
+              { step: 3, label: '2FA OTP' }
+            ].map((s, idx) => {
+              const isDone = currentStage > s.step;
+              const isActive = currentStage === s.step;
+              return (
+                <React.Fragment key={s.step}>
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl transition-all ${
+                    isActive
+                      ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
+                      : isDone
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'text-slate-400'
+                  }`}>
+                    <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-black ${
+                      isActive ? 'bg-white text-red-600' : isDone ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-400'
+                    }`}>
+                      {isDone ? '✓' : s.step}
+                    </span>
+                    <span>{s.label}</span>
+                  </div>
+                  {idx < 2 && (
+                    <div className={`flex-1 h-0.5 mx-1.5 rounded-full transition-all ${
+                      currentStage > s.step ? 'bg-emerald-400/70' : 'bg-white/15'
+                    }`} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Main Card */}
-        <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
+        <div className="bg-white/95 backdrop-blur-xl rounded-3xl p-5 sm:p-8 shadow-2xl border border-white/20 animate-fadeIn">
 
           {/* Card Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
             <div>
               <h2 className="text-lg font-black text-slate-900">
                 {requiresOtp ? '2FA Verification' : requiresCaptcha ? 'Security Check' : 'Student Sign In'}
@@ -368,10 +408,35 @@ export default function LoginPage() {
                   : 'Enter your university roll number and password'}
               </p>
             </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-red-100 text-red-700">
-              {requiresOtp ? 'Step 2 of 2' : requiresCaptcha ? 'Human Check' : 'Live Gateway'}
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+              requiresOtp ? 'bg-emerald-100 text-emerald-700' : requiresCaptcha ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-700'
+            }`}>
+              {requiresOtp ? 'Step 3 of 3' : requiresCaptcha ? 'Step 2 of 3' : 'Step 1 of 3'}
             </span>
           </div>
+
+          {/* Live Loading Progress Banner */}
+          {loading && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-slate-900 text-white text-xs flex items-center gap-3 shadow-lg animate-fadeIn">
+              <div className="w-8 h-8 rounded-xl bg-red-600/20 border border-red-500/30 flex items-center justify-center shrink-0">
+                <Loader2 className="w-4 h-4 animate-spin text-red-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-extrabold text-white">
+                  {requiresOtp
+                    ? 'Fetching Attendance, Schedule & Marks...'
+                    : requiresCaptcha
+                    ? 'Verifying Security Check & Sending OTP...'
+                    : 'Connecting to Chitkara Gateway...'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                  {requiresOtp
+                    ? 'Syncing live data directly to your session'
+                    : 'Please wait a few seconds'}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Error Notice */}
           {error && (
