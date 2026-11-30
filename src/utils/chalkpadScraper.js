@@ -111,19 +111,24 @@ async function safeClick(page, x, y, timeoutMs = 2000) {
 
 async function captureCaptchaWidget(page) {
   let box = null;
-  // Wait briefly for Turnstile container/iframe to finish rendering its dimensions
-  for (let i = 0; i < 10; i++) {
+  // Wait briefly for the actual Turnstile iframe (or #loginCaptcha container) to render cleanly
+  for (let i = 0; i < 12; i++) {
     try {
-      const captchaEl = await page.$('#loginCaptcha');
-      if (captchaEl) {
-        await captchaEl.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' })).catch(() => {});
-        const rawBox = await captchaEl.boundingBox();
-        if (rawBox && rawBox.width >= 120 && rawBox.height >= 45) {
+      const targetEl =
+        (await page.$('iframe[src*="challenges.cloudflare.com"]')) ||
+        (await page.$('iframe[src*="turnstile"]')) ||
+        (await page.$('#loginCaptcha iframe')) ||
+        (await page.$('#loginCaptcha'));
+
+      if (targetEl) {
+        await targetEl.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' })).catch(() => {});
+        const rawBox = await targetEl.boundingBox();
+        if (rawBox && rawBox.width >= 150 && rawBox.height >= 45) {
           box = {
-            x: Math.max(0, Math.floor(rawBox.x - 4)),
-            y: Math.max(0, Math.floor(rawBox.y - 4)),
-            width: Math.min(1280, Math.ceil(rawBox.width + 8)),
-            height: Math.min(800, Math.ceil(rawBox.height + 8))
+            x: Math.max(0, Math.floor(rawBox.x)),
+            y: Math.max(0, Math.floor(rawBox.y)),
+            width: Math.min(1280, Math.ceil(rawBox.width)),
+            height: Math.min(800, Math.ceil(rawBox.height))
           };
           break;
         }
@@ -133,7 +138,8 @@ async function captureCaptchaWidget(page) {
   }
 
   if (!box) {
-    box = { x: 0, y: 0, width: 1280, height: 800 };
+    // Fallback to centered login area instead of huge 1280x800 full screen
+    box = { x: 650, y: 380, width: 420, height: 180 };
   }
 
   const base64 = await page.screenshot({

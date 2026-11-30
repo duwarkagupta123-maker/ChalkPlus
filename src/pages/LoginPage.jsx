@@ -415,8 +415,8 @@ export default function LoginPage() {
             </span>
           </div>
 
-          {/* Live Loading Progress Banner */}
-          {loading && (
+          {/* Live Loading Progress Banner (shown for Sign In & OTP; Captcha has its own inline overlay) */}
+          {loading && !requiresCaptcha && (
             <div className="mb-5 p-3.5 rounded-2xl bg-slate-900 text-white text-xs flex items-center gap-3 shadow-lg animate-fadeIn">
               <div className="w-8 h-8 rounded-xl bg-red-600/20 border border-red-500/30 flex items-center justify-center shrink-0">
                 <Loader2 className="w-4 h-4 animate-spin text-red-400" />
@@ -451,72 +451,61 @@ export default function LoginPage() {
 
           {/* VIEW 0: INTERACTIVE HUMAN SECURITY CHECK */}
           {requiresCaptcha ? (
-            <div className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-slate-900 text-white text-xs leading-relaxed flex items-start gap-3 shadow-md">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4 text-amber-400" />
-                </div>
-                <div>
-                  <p className="font-bold text-white text-[13px]">University Security Check</p>
-                  <p className="text-slate-300 mt-0.5">
-                    Click the checkbox inside the security box below. Once verified, you will proceed straight to OTP.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-bold text-slate-500">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Live Chitkara Verification
-                  </span>
-                  <span className="text-slate-400 font-medium">Tap checkbox</span>
+            <div className="space-y-4 animate-fadeIn">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col items-center justify-center relative overflow-hidden">
+                <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600 mb-3">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Tap the verification checkbox below</span>
                 </div>
 
-                <div className="p-5 bg-gradient-to-b from-slate-50/70 to-white flex flex-col items-center justify-center relative min-h-[110px]">
-                  {captchaImage ? (
+                {captchaImage ? (
+                  <div className="relative rounded-xl overflow-hidden shadow-md border border-slate-200 bg-white">
                     <img
                       src={captchaImage}
                       alt="Chitkara Security Verification"
                       onClick={handleCaptchaImageClick}
-                      className={`w-full max-w-[330px] rounded-xl border border-slate-200 shadow-sm cursor-pointer select-none transition-all ${loading ? 'opacity-50 pointer-events-none scale-[0.99]' : 'hover:border-red-400 hover:shadow-md active:scale-[0.99]'}`}
+                      className={`w-full max-w-[310px] block cursor-pointer select-none transition-all ${
+                        loading
+                          ? 'opacity-40 pointer-events-none blur-[0.5px]'
+                          : 'hover:brightness-[0.98] active:scale-[0.99]'
+                      }`}
                     />
-                  ) : (
-                    <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
-                      <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                      <span>Loading security box...</span>
-                    </div>
-                  )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs text-slate-500 py-5">
+                    <Loader2 className="w-4 h-4 animate-spin text-red-600" />
+                    <span>Loading security widget...</span>
+                  </div>
+                )}
 
-                  {loading && (
-                    <div className="absolute inset-0 bg-white/70 backdrop-blur-[1px] flex items-center justify-center">
-                      <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-lg">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                        <span>Checking verification...</span>
-                      </div>
+                {loading && (
+                  <div className="absolute inset-0 bg-white/75 backdrop-blur-[2px] flex items-center justify-center">
+                    <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-xl">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      <span>Verifying & sending OTP...</span>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => handleRefreshCaptcha(false)}
                   disabled={loading}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition"
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition active:scale-95"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Refresh Box</span>
+                  <span>Refresh</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleBackToLogin}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1 transition"
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1 transition active:scale-95"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>Back to Login</span>
+                  <span>Change Roll No</span>
                 </button>
               </div>
             </div>
