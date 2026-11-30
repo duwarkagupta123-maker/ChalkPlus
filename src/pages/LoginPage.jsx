@@ -70,6 +70,7 @@ export default function LoginPage() {
   // Interactive Security Check & 2FA OTP states
   const [requiresCaptcha, setRequiresCaptcha] = useState(false);
   const [captchaImage, setCaptchaImage] = useState(null);
+  const [captchaBox, setCaptchaBox] = useState(null);
   const [requiresOtp, setRequiresOtp] = useState(false);
   const [authSessionId, setAuthSessionId] = useState(null);
   const [otp, setOtp] = useState('');
@@ -129,6 +130,7 @@ export default function LoginPage() {
         if (data.requiresCaptcha) {
           setRequiresCaptcha(true);
           setCaptchaImage(data.captchaImage);
+          setCaptchaBox(data.captchaBox || null);
           setAuthSessionId(data.authSessionId);
         } else if (data.requiresOtp) {
           // Chitkara university 2FA triggered
@@ -163,8 +165,10 @@ export default function LoginPage() {
     if (loading || !authSessionId) return;
     const img = e.currentTarget;
     const rect = img.getBoundingClientRect();
-    const scaleX = img.naturalWidth / rect.width;
-    const scaleY = img.naturalHeight / rect.height;
+    const targetW = captchaBox?.width || img.naturalWidth;
+    const targetH = captchaBox?.height || img.naturalHeight;
+    const scaleX = targetW / rect.width;
+    const scaleY = targetH / rect.height;
     const clickX = Math.round((e.clientX - rect.left) * scaleX);
     const clickY = Math.round((e.clientY - rect.top) * scaleY);
 
@@ -180,6 +184,8 @@ export default function LoginPage() {
       if (data.success) {
         if (data.requiresCaptcha) {
           setCaptchaImage(data.captchaImage);
+          if (data.captchaBox) setCaptchaBox(data.captchaBox);
+          if (data.captchaBox) setCaptchaBox(data.captchaBox);
         } else if (data.requiresOtp) {
           setRequiresCaptcha(false);
           setRequiresOtp(true);
@@ -221,6 +227,7 @@ export default function LoginPage() {
       if (data.success) {
         if (data.requiresCaptcha) {
           setCaptchaImage(data.captchaImage);
+          if (data.captchaBox) setCaptchaBox(data.captchaBox);
         } else if (data.requiresOtp) {
           setRequiresCaptcha(false);
           setRequiresOtp(true);
@@ -452,10 +459,10 @@ export default function LoginPage() {
           {/* VIEW 0: INTERACTIVE HUMAN SECURITY CHECK */}
           {requiresCaptcha ? (
             <div className="space-y-4 animate-fadeIn">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 flex flex-col items-center justify-center relative overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-white p-4 sm:p-5 flex flex-col items-center justify-center">
                 <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600 mb-3">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Tap the verification checkbox below</span>
+                  <span className={`w-2 h-2 rounded-full ${loading ? 'bg-amber-500 animate-ping' : 'bg-emerald-500 animate-pulse'}`} />
+                  <span>{loading ? 'Checking verification...' : 'Tap the checkbox below to verify'}</span>
                 </div>
 
                 {captchaImage ? (
@@ -464,10 +471,8 @@ export default function LoginPage() {
                       src={captchaImage}
                       alt="Chitkara Security Verification"
                       onClick={handleCaptchaImageClick}
-                      className={`w-full max-w-[310px] block cursor-pointer select-none transition-all ${
-                        loading
-                          ? 'opacity-40 pointer-events-none blur-[0.5px]'
-                          : 'hover:brightness-[0.98] active:scale-[0.99]'
+                      className={`w-full max-w-[300px] block cursor-pointer select-none transition-transform ${
+                        loading ? 'opacity-80 pointer-events-none' : 'hover:scale-[1.01] active:scale-[0.99]'
                       }`}
                     />
                   </div>
@@ -479,11 +484,9 @@ export default function LoginPage() {
                 )}
 
                 {loading && (
-                  <div className="absolute inset-0 bg-white/75 backdrop-blur-[2px] flex items-center justify-center">
-                    <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-xl">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                      <span>Verifying & sending OTP...</span>
-                    </div>
+                  <div className="mt-3 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-bold shadow-sm">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    <span>Verifying & sending OTP...</span>
                   </div>
                 )}
               </div>

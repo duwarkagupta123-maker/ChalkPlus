@@ -306,7 +306,7 @@ export async function loginToChitkaraChalkpad(username, password, sessionId = '2
 
   try {
     const page = (await browser.pages())[0] || (await browser.newPage());
-    await page.setViewport({ width: 1280, height: 800 });
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
 
     let checkLoginResponseBody = null;
     page.on('response', async (res) => {
